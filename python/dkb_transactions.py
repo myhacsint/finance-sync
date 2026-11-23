@@ -71,24 +71,40 @@ def parse_mt536(raw):
     return result
 
 
+# python-fints resolves response segments through ``__subclasses__()``, which
+# holds only weak references. A class defined inside a function is collected by
+# the cyclic GC, after which the bank's HIWDU answer parses as a bare
+# FinTS3Segment without ``transactions``. Keep strong references here.
+_SEGMENT_CLASSES = {}
+
+
+def segment_classes():
+    if not _SEGMENT_CLASSES:
+        from fints.segments.base import FinTS3Segment
+        from fints.fields import DataElementField, DataElementGroupField
+        from fints.formals import Account3
+
+        class HKWDU5(FinTS3Segment):
+            account = DataElementGroupField(type=Account3)
+            all_accounts = DataElementField(type='jn')
+            security_reference = DataElementField(type='an', required=False)
+            start_date = DataElementField(type='dat', required=False)
+            end_date = DataElementField(type='dat', required=False)
+            max_entries = DataElementField(type='num', max_length=4, required=False)
+            touchdown_point = DataElementField(type='an', max_length=35, required=False)
+
+        class HIWDU5(FinTS3Segment):
+            transactions = DataElementField(type='bin')
+
+        _SEGMENT_CLASSES.update(HKWDU5=HKWDU5, HIWDU5=HIWDU5)
+    return _SEGMENT_CLASSES['HKWDU5'], _SEGMENT_CLASSES['HIWDU5']
+
+
 def segment_factory(config, account, start_date, end_date):
-    from fints.segments.base import FinTS3Segment
-    from fints.fields import DataElementField, DataElementGroupField
     from fints.formals import Account3
     from dkb_fints_helper import account_model
 
-    class HKWDU5(FinTS3Segment):
-        account = DataElementGroupField(type=Account3)
-        all_accounts = DataElementField(type='jn')
-        security_reference = DataElementField(type='an', required=False)
-        start_date = DataElementField(type='dat', required=False)
-        end_date = DataElementField(type='dat', required=False)
-        max_entries = DataElementField(type='num', max_length=4, required=False)
-        touchdown_point = DataElementField(type='an', max_length=35, required=False)
-
-    class HIWDU5(FinTS3Segment):
-        transactions = DataElementField(type='bin')
-
+    HKWDU5, _ = segment_classes()
     count = [0]
     def factory(touchdown):
         count[0] += 1

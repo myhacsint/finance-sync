@@ -21,6 +21,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Real python-fints, so segment-registration tests run instead of skipping.
+      - run: python3 -m pip install --break-system-packages -r python/requirements-fints.txt
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser

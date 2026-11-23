@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.55.16 - 2026-11-23
+
+- DKB depot turnovers: fixed `AttributeError: 'FinTS3Segment' object has no attribute 'transactions'`, seen mostly right after a DKB app approval. The HIWDU response class was defined inside a function; python-fints finds response classes only through weak references, so once the garbage collector ran, the bank's answer was parsed as a bare segment. The segment classes are now kept alive at module level.
+- CI installs python-fints so the regression test runs instead of skipping.
+
 ## 0.55.15 - 2026-11-20
 
 Based on 0.55.14.

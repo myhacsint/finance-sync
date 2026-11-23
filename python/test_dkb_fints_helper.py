@@ -341,3 +341,24 @@ class PerDepotTurnoverTest(unittest.TestCase):
         self.assertEqual(text, "FinTS 9010: Bank meldet '" + "x" * 80 + "'")
         h.RETURN_TEXTS.clear()
         self.assertIn("Verarbeitungssystem nicht verfügbar", h.friendly_message("could not fetch BPD"))
+
+
+import importlib.util
+
+
+@unittest.skipUnless(importlib.util.find_spec("fints"), "python-fints not installed")
+class TurnoverSegmentRegistrationTest(unittest.TestCase):
+    def test_hiwdu_answer_parses_after_garbage_collection(self):
+        # python-fints finds response classes through weak subclass references;
+        # a collected HIWDU5 made the bank answer a bare FinTS3Segment.
+        import gc
+        from fints.parser import FinTS3Parser
+        from dkb_transactions import segment_factory
+
+        segment_factory({"bic": "BYLADEM1001", "bankId": "12030000"},
+                        {"accountNumber": "1234567890"}, date(2026, 8, 1), date(2026, 11, 1))
+        gc.collect()
+        message = FinTS3Parser().parse_message(b"HIWDU:4:5:3+@11@:16R:GENL\r\n'")
+        segment = message.find_segment_first("HIWDU")
+        self.assertEqual(type(segment).__name__, "HIWDU5")
+        self.assertIn(b":16R:GENL", segment.transactions)
