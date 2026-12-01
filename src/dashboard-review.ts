@@ -184,8 +184,22 @@ export interface ActualReviewApi {
   getPayees(): Promise<Array<{ id: string; name: string }>>;
   createPayee(payee: { name: string }): Promise<string>;
   updateTransaction(id: string, fields: { category?: string | null; payee?: string }): Promise<unknown>;
+  batchBudgetUpdates?(callback: () => Promise<void>): Promise<void>;
   sync(): Promise<unknown>;
   shutdown(): Promise<void>;
+}
+
+async function syncWithRetry(api: Pick<ActualReviewApi, "sync">): Promise<void> {
+  try {
+    await api.sync();
+  } catch (error) {
+    const message = error instanceof Error ? `${error.message} ${String((error as { reason?: unknown }).reason ?? "")}` : String(error);
+    if (!/network-failure|fetch failed|other side closed|socket|econnreset/i.test(message)) {
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await api.sync();
+  }
 }
 
 export async function updateActualReviewTransaction(options: {
@@ -222,7 +236,7 @@ export async function updateActualReviewTransaction(options: {
       ...(options.categoryId !== undefined ? { category: options.categoryId } : {}),
       ...(payeeId ? { payee: payeeId } : {})
     });
-    await api.sync();
+    await syncWithRetry(api);
     return { transactionId, payeeId };
   } finally {
     if (initialized) await api.shutdown().catch(() => undefined);
@@ -268,17 +282,24 @@ export async function updateActualReviewTransactionsBatch(options: {
       return createdId;
     };
     let updated = 0;
-    for (const item of options.items) {
-      const { transactionId } = parseSpendingLineId(item.lineId);
-      const payeeId = await resolvePayeeId(item.payeeName);
-      if (item.categoryId === undefined && !payeeId) continue;
-      await api.updateTransaction(transactionId, {
-        ...(item.categoryId !== undefined ? { category: item.categoryId } : {}),
-        ...(payeeId ? { payee: payeeId } : {})
-      });
-      updated += 1;
+    const applyAll = async () => {
+      for (const item of options.items) {
+        const { transactionId } = parseSpendingLineId(item.lineId);
+        const payeeId = await resolvePayeeId(item.payeeName);
+        if (item.categoryId === undefined && !payeeId) continue;
+        await api.updateTransaction(transactionId, {
+          ...(item.categoryId !== undefined ? { category: item.categoryId } : {}),
+          ...(payeeId ? { payee: payeeId } : {})
+        });
+        updated += 1;
+      }
+    };
+    if (typeof api.batchBudgetUpdates === "function") {
+      await api.batchBudgetUpdates(applyAll);
+    } else {
+      await applyAll();
     }
-    if (updated > 0) await api.sync();
+    if (updated > 0) await syncWithRetry(api);
     return { updated };
   } finally {
     if (initialized) await api.shutdown().catch(() => undefined);

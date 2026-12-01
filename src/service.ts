@@ -266,7 +266,7 @@ export class FinanceService {
     const aiRows = typeof this.db.listTransactionAiSuggestions === "function"
       ? this.db.listTransactionAiSuggestions({ limit: 500 })
       : [];
-    const reviewAiSuggested = aiRows.filter((row) => row.status === "pending" && row.categoryKey && row.confidenceLevel !== "low").length;
+    let reviewAiSuggested = aiRows.filter((row) => row.status === "pending" && row.categoryKey && row.confidenceLevel !== "low").length;
     const reviewAiAutoApplied = aiRows.filter((row) => row.status === "auto_applied").length;
     if (this.config.actual?.enabled) {
       const window = reviewWindowSelection(new Date(), this.config.timezone, 6);
@@ -276,11 +276,13 @@ export class FinanceService {
         const merged = mergeAiSuggestions(cached.value.lines, aiRows.filter((row) => row.status === "pending"));
         reviewUncategorized = merged.filter((line) => !line.categorized).length;
         reviewSuggestedHigh = merged.filter((line) => !line.categorized && line.suggestion?.confidence === "high").length;
+        reviewAiSuggested = merged.filter((line) => !line.categorized && line.suggestion?.source === "ai" && line.suggestion.confidence !== "low").length;
       } else if (includeReview) {
         try {
           const review = await this.getDashboardReview(false, 6);
           reviewUncategorized = review.counts.uncategorized;
           reviewSuggestedHigh = review.counts.suggestedHigh ?? 0;
+          reviewAiSuggested = review.counts.aiSuggested ?? 0;
         } catch {
           // Non-fatal badge hint
         }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.3 - 2026-12-01
+
+- Wrapped Actual Budget batch review writes in `batchBudgetUpdates` (drastically faster bulk categorization) and added an automatic retry on `api.sync()` for transient keep-alive socket resets (`network-failure`).
+- Reconciled `reviewAiSuggested` badge counts against live uncategorized review lines.
+
 ## 0.59.2 - 2026-12-01
 
 - Fixed mobile `white-space: nowrap` override on `.overview-action-strip` descriptions so `#/overview` stays zero-overflow on narrow viewports.

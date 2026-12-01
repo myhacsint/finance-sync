@@ -210,3 +210,32 @@ test("Batch-Writeback aktualisiert mehrere Buchungen in einer Actual-Sitzung", a
     "shutdown"
   ]);
 });
+
+test("Batch-Writeback nutzt batchBudgetUpdates und wiederholt sync bei transientem Socket-Reset", async () => {
+  const calls: string[] = [];
+  let syncAttempts = 0;
+  const res = await updateActualReviewTransactionsBatch({
+    items: [{ lineId: "p1:t1", categoryId: "cat-food" }],
+    serverURL: "http://actual",
+    budgetId: "budget",
+    password: "secret",
+    dataDir: "/tmp/unused",
+    loadApi: async () => ({
+      async init() { calls.push("init"); },
+      async downloadBudget() { calls.push("download"); },
+      async getPayees() { return []; },
+      async createPayee() { return "p"; },
+      async batchBudgetUpdates(fn) { calls.push("batch-start"); await fn(); calls.push("batch-end"); },
+      async updateTransaction(id) { calls.push(`update:${id}`); },
+      async sync() {
+        syncAttempts += 1;
+        calls.push(`sync:${syncAttempts}`);
+        if (syncAttempts === 1) throw new Error("PostError: network-failure (other side closed)");
+      },
+      async shutdown() { calls.push("shutdown"); }
+    })
+  });
+  assert.equal(res.updated, 1);
+  assert.equal(syncAttempts, 2);
+  assert.deepEqual(calls, ["init", "download", "batch-start", "update:t1", "batch-end", "sync:1", "sync:2", "shutdown"]);
+});
