@@ -73,3 +73,42 @@ test("öffentliche Antwort enthält keine Wallet-Adressen", () => {
   const payload = JSON.stringify(result);
   assert.doesNotMatch(payload, /walletAddress|stakeAccountAddress|sourceAddress/i);
 });
+
+test("Live-Solana-Rewards schreiben Bestand und 2026er §22-Steuerzähler mit Tageskursen fort", () => {
+  const result = buildDashboardCryptoAnalysis(
+    {
+      ...config,
+      analysis: {
+        cryptoPosition: {
+          ...config.analysis!.cryptoPosition!,
+          capturedAt: "2026-08-20T11:09:00Z",
+          taxYears: [{
+            year: 2026,
+            status: "future-filing",
+            title: "Reward-Freigrenze überschritten",
+            detail: "Vormerken.",
+            confidence: "Sehr wahrscheinlich",
+            referenceMinor: 50_000,
+            referenceLabel: "bis 20.08.2026",
+            estimate: true
+          }]
+        }
+      }
+    },
+    new Date("2026-12-01T12:00:00Z"),
+    {
+      latestCapturedAt: "2026-12-01T13:30:00Z",
+      extraRewardsAtomic: 3_000_000_000,
+      extraRewardsByYearEurMinor: { 2026: 35_000, 2027: 12_000 }
+    }
+  );
+  assert.equal(result.capturedAt, "2026-12-01T13:30:00Z");
+  assert.equal(result.holdings.totalSol, 103);
+  assert.equal(result.holdings.rewardsSol, 13);
+  const y2026 = result.taxYears.find((y) => y.year === 2026);
+  assert.equal(y2026?.referenceMinor, 85_000);
+  assert.equal(y2026?.referenceLabel, "bis 01.12.2026 (live)");
+  const y2027 = result.taxYears.find((y) => y.year === 2027);
+  assert.equal(y2027?.status, "below-threshold");
+  assert.equal(y2027?.referenceMinor, 12_000);
+});

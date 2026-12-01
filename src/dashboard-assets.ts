@@ -4,7 +4,9 @@ import type { FinanceDatabase } from "./database.js";
 import type { AppConfig, SourceConfig, SourceKind } from "./types.js";
 import {
   configuredPhysicalAssets,
-  latestPhysicalAssetValuation
+  latestPhysicalAssetValuation,
+  livePhysicalAssetValuation,
+  type LiveGoldSpotQuote
 } from "./physical-assets.js";
 import { marketSnapshotDate } from "./market-snapshots.js";
 
@@ -58,10 +60,12 @@ export interface DashboardAssets {
     areaLabel: string;
     amountMinor: number | null;
     capturedAt?: string;
-    basis: "FinanceSync" | "Ghostfolio" | "Ghostfolio-Marktwert" | "Bestätigter Wert" | "Ankaufwert [SCHÄTZUNG]";
+    basis: "FinanceSync" | "Ghostfolio" | "Ghostfolio-Marktwert" | "Bestätigter Wert" | "Ankaufwert [SCHÄTZUNG]" | "Live-Goldkurs [SCHÄTZUNG]";
     status: AssetPositionState;
     confirmedAmountMinor?: number;
     confirmedAt?: string;
+    interimContributionsMinor?: number;
+    interimContributionsCount?: number;
     detail?: string;
     acquisitionCostMinor?: number;
     acquisitionCostEstimated?: boolean;
@@ -277,11 +281,55 @@ export async function readGhostfolioAssets(
   return { capturedAt: payload.createdAt, valuesByAccount, holdingsByAccount };
 }
 
+export function interimPensionContributions(
+  db: FinanceDatabase,
+  source: SourceConfig,
+  confirmedAt: string | undefined
+): { totalMinor: number; count: number; latestDate?: string } {
+  if (source.kind !== "manual" || !confirmedAt) return { totalMinor: 0, count: 0 };
+  const confirmedDate = String(confirmedAt).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(confirmedDate)) return { totalMinor: 0, count: 0 };
+  const customPattern = typeof source.settings?.contributionPattern === "string"
+    ? source.settings.contributionPattern.trim()
+    : "";
+  let pattern: RegExp | null = null;
+  if (customPattern) {
+    try { pattern = new RegExp(customPattern, "i"); } catch { pattern = null; }
+  } else if (/sutor|riester/i.test(source.id)) {
+    pattern = /sutorbank|raisin-pension|sutor.*riester/i;
+  } else if (/alte[-_\s]?leipziger/i.test(source.id)) {
+    pattern = /alte\s+leipziger/i;
+  }
+  if (!pattern) return { totalMinor: 0, count: 0 };
+  const rows = db.db.prepare(`
+    SELECT booked_at, amount_minor, payee, memo
+    FROM transactions
+    WHERE booked_at > ? AND amount_minor < 0
+    ORDER BY booked_at ASC
+  `).all(confirmedDate) as Array<{
+    booked_at: string;
+    amount_minor: number;
+    payee: string | null;
+    memo: string | null;
+  }>;
+  let totalMinor = 0;
+  let count = 0;
+  let latestDate: string | undefined;
+  for (const row of rows) {
+    if (!pattern.test(`${row.payee ?? ""} ${row.memo ?? ""}`)) continue;
+    totalMinor += Math.abs(Number(row.amount_minor));
+    count += 1;
+    latestDate = row.booked_at.slice(0, 10);
+  }
+  return { totalMinor, count, latestDate };
+}
+
 export function buildDashboardAssets(
   db: FinanceDatabase,
   config: AppConfig,
   market: PromiseSettledResult<GhostfolioAssetSnapshot>,
-  now = new Date()
+  now = new Date(),
+  options: { liveGoldSpot?: LiveGoldSpotQuote } = {}
 ): DashboardAssets {
   const databaseSources = db.listSources() as unknown as SourceRow[];
   const sourceRows = new Map(databaseSources.map((source) => [source.id, source]));
@@ -314,11 +362,20 @@ export function buildDashboardAssets(
       const cashValue = row?.currency === "EUR" ? Number(row.amount_minor) : undefined;
       const investmentValue = row ? marketData?.valuesByAccount[row.account_id] : undefined;
       const pensionMarketValue = area === "pensions" && Number.isFinite(investmentValue);
-      const amountMinor = area === "cash"
+      const interim = area === "pensions"
+        ? interimPensionContributions(db, source, row?.captured_at)
+        : { totalMinor: 0, count: 0 };
+      const baseAmountMinor = area === "cash"
         ? cashValue
         : area === "pensions"
           ? pensionMarketValue ? investmentValue : cashValue
           : investmentValue;
+      const amountMinor = Number.isFinite(baseAmountMinor)
+        ? Number(baseAmountMinor) + interim.totalMinor
+        : undefined;
+      const pensionDetail = interim.totalMinor > 0 && row?.captured_at
+        ? `inkl. +${new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(interim.totalMinor / 100)} Sparplan-Einzahlungen (${interim.count}×) seit ${row.captured_at.slice(0, 10)} [SCHÄTZUNG]`
+        : undefined;
       const capturedAt = pensionMarketValue ? marketData?.capturedAt : row?.captured_at;
       const holdings = area === "depots" && row
         ? marketData?.holdingsByAccount?.[row.account_id]
@@ -361,12 +418,20 @@ export function buildDashboardAssets(
         confirmedAmountMinor: area === "pensions" && Number.isFinite(cashValue)
           ? Number(cashValue)
           : undefined,
-        confirmedAt: area === "pensions" ? row?.captured_at : undefined
+        confirmedAt: area === "pensions" ? row?.captured_at : undefined,
+        ...(interim.totalMinor > 0 ? {
+          interimContributionsMinor: interim.totalMinor,
+          interimContributionsCount: interim.count,
+          detail: pensionDetail
+        } : {})
       });
     }
   }
   for (const asset of configuredPhysicalAssets(config)) {
-    const valuation = latestPhysicalAssetValuation(asset);
+    const usingLiveGold = Boolean(options.liveGoldSpot && asset.kind === "gold");
+    const valuation = usingLiveGold
+      ? livePhysicalAssetValuation(asset, options.liveGoldSpot)
+      : latestPhysicalAssetValuation(asset);
     if (!valuation) continue;
     positions.push({
       key: publicKey("physical-asset", asset.id),
@@ -374,13 +439,13 @@ export function buildDashboardAssets(
       area: "precious-metals",
       areaLabel: "Edelmetalle",
       amountMinor: valuation.amountMinor,
-      capturedAt: `${valuation.date}T12:00:00.000Z`,
-      basis: "Ankaufwert [SCHÄTZUNG]",
-      status: "confirmed",
+      capturedAt: usingLiveGold ? options.liveGoldSpot!.capturedAt : `${valuation.date}T12:00:00.000Z`,
+      basis: usingLiveGold ? "Live-Goldkurs [SCHÄTZUNG]" : "Ankaufwert [SCHÄTZUNG]",
+      status: usingLiveGold ? "current" : "confirmed",
       detail: `${asset.weightGrams} g · Feinheit ${new Intl.NumberFormat("de-DE", {
         minimumFractionDigits: 1,
         maximumFractionDigits: 1
-      }).format(asset.fineness)}`,
+      }).format(asset.fineness)}${usingLiveGold ? ` · ${new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(options.liveGoldSpot!.eurPerFineGram)}/g` : ""}`,
       acquisitionCostMinor: asset.acquisitionCostMinor,
       acquisitionCostEstimated: asset.acquisitionCostEstimated,
       valuationSource: valuation.source

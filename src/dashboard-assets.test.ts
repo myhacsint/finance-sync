@@ -243,3 +243,90 @@ test("physisches Gold wird separat und ohne Ghostfolio-Doppelzählung ausgewiese
   assert.equal(gold?.valuationSource, "GOLD.DE Ankaufspreisvergleich");
   assert.match(gold?.detail ?? "", /100 g.*999,9/);
 });
+
+test("Vorsorge-Positionen schreiben Sparplan-Einzahlungen nach dem bestätigten Stichtag automatisch fort und nutzen Live-Gold", () => {
+  const db = new FinanceDatabase(join(mkdtempSync(join(tmpdir(), "assets-pension-rollover-")), "finance.sqlite"));
+  db.registerSource("sutor-riester", "manual", true);
+  db.registerSource("dkb-giro", "enable-banking", true);
+  db.importBalances([{
+    sourceId: "sutor-riester",
+    accountId: "sutor-riester-erik",
+    capturedAt: "2026-07-27T23:59:59+02:00",
+    amountMinor: 5_000_000n,
+    currency: "EUR",
+    rawHash: "r1"
+  }]);
+  db.importTransactions([
+    {
+      sourceId: "dkb-giro",
+      sourceTransactionId: "tx-before",
+      accountId: "giro-1",
+      bookedAt: "2026-07-01",
+      amountMinor: -11_042n,
+      currency: "EUR",
+      payee: "HAARDT,ERIK",
+      memo: "SUTORBANK RAISIN-PENSION RIESTER",
+      rawHash: "t1"
+    },
+    {
+      sourceId: "dkb-giro",
+      sourceTransactionId: "tx-after-1",
+      accountId: "giro-1",
+      bookedAt: "2026-08-03",
+      amountMinor: -11_042n,
+      currency: "EUR",
+      payee: "HAARDT,ERIK",
+      memo: "SUTORBANK RAISIN-PENSION RIESTER",
+      rawHash: "t2"
+    },
+    {
+      sourceId: "dkb-giro",
+      sourceTransactionId: "tx-after-2",
+      accountId: "giro-1",
+      bookedAt: "2026-09-01",
+      amountMinor: -11_042n,
+      currency: "EUR",
+      payee: "HAARDT,ERIK",
+      memo: "SUTORBANK RAISIN-PENSION RIESTER",
+      rawHash: "t3"
+    }
+  ]);
+  const cfg: AppConfig = {
+    port: 8080,
+    timezone: "Europe/Berlin",
+    sources: [{ id: "sutor-riester", kind: "manual", enabled: true }],
+    physicalAssets: [{
+      id: "gold-100g",
+      label: "Goldbarren 100 g",
+      kind: "gold",
+      weightGrams: 100,
+      fineness: 999.9,
+      valuations: [{ date: "2026-08-22", amountMinor: 1_245_000, basis: "Ankauf", source: "GOLD.DE", estimated: true }]
+    }]
+  };
+  const result = buildDashboardAssets(
+    db,
+    cfg,
+    { status: "fulfilled", value: { capturedAt: "2026-12-01T10:00:00Z", valuesByAccount: { "sutor-riester-erik": 5_100_000 } } },
+    new Date("2026-12-01T12:00:00Z"),
+    {
+      liveGoldSpot: {
+        eurPerFineGram: 130,
+        xauUsdPerOunce: 4450,
+        eurUsd: 1.1,
+        capturedAt: "2026-12-01T11:00:00Z",
+        source: "Ghostfolio XAU/EUR (GC=F)"
+      }
+    }
+  );
+  const riester = result.positions.find((p) => p.area === "pensions");
+  // 5_100_000 + 2 * 11_042 = 5_122_084 (July 1 payment excluded!)
+  assert.equal(riester?.amountMinor, 5_122_084);
+  assert.equal(riester?.interimContributionsCount, 2);
+  assert.match(riester?.detail ?? "", /Sparplan-Einzahlungen \(2×\)/);
+
+  const gold = result.positions.find((p) => p.area === "precious-metals");
+  assert.equal(gold?.amountMinor, 1_299_870);
+  assert.equal(gold?.basis, "Live-Goldkurs [SCHÄTZUNG]");
+  assert.equal(gold?.status, "current");
+});

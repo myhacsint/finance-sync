@@ -89,8 +89,14 @@ import {
 } from "./dashboard-assets.js";
 import {
   buildDashboardCryptoAnalysis,
+  computeLiveSolanaRewards,
   type DashboardCryptoAnalysis
 } from "./dashboard-crypto-analysis.js";
+import {
+  configuredPhysicalAssets,
+  fetchLiveGoldSpotEur,
+  type LiveGoldSpotQuote
+} from "./physical-assets.js";
 import {
   archiveGhostfolioMarketSnapshot,
   marketSnapshotDate
@@ -161,6 +167,7 @@ export class FinanceService {
   private recurringLoading?: Promise<ActualSpendingRangeSnapshot>;
   private assetsCache?: { expiresAt: number; value: DashboardAssets };
   private assetsLoading?: Promise<DashboardAssets>;
+  private liveGoldSpotCache?: { expiresAt: number; value?: LiveGoldSpotQuote };
   private wealthHistoryCache?: { expiresAt: number; value: DashboardWealthHistory };
   private wealthHistoryLoading?: Promise<DashboardWealthHistory>;
   private marketArchiveLoading?: Promise<void>;
@@ -401,6 +408,20 @@ export class FinanceService {
     return buildDashboardSpending(snapshot.value, request, this.db.listMerchantRules());
   }
 
+  private async getLiveGoldSpot(force = false): Promise<LiveGoldSpotQuote | undefined> {
+    if (configuredPhysicalAssets(this.config).length === 0) return undefined;
+    const now = Date.now();
+    if (!force && this.liveGoldSpotCache && this.liveGoldSpotCache.expiresAt > now) {
+      return this.liveGoldSpotCache.value;
+    }
+    const quote = await fetchLiveGoldSpotEur(this.config.ghostfolio).catch(() => undefined);
+    this.liveGoldSpotCache = {
+      expiresAt: Date.now() + (quote ? 30 * 60_000 : 5 * 60_000),
+      value: quote
+    };
+    return quote;
+  }
+
   async getDashboardAssets(force = false): Promise<DashboardAssets> {
     const now = Date.now();
     if (force) this.overviewCache.clear();
@@ -410,16 +431,19 @@ export class FinanceService {
     if (this.assetsLoading) return this.assetsLoading;
     const load = async (): Promise<DashboardAssets> => {
       const generatedAt = new Date();
-      const market = await Promise.allSettled([
-        this.config.ghostfolio && Object.keys(this.config.ghostfolio.accountMap).length > 0
-          ? readGhostfolioAssets(this.config.ghostfolio, {
-              holdingAccountIds: this.config.sources
-                .filter((source) => source.enabled && source.kind === "dkb-fints")
-                .flatMap((source) => dkbAccountIds(source))
-            })
-          : Promise.reject(new Error("Ghostfolio ist deaktiviert"))
+      const [market, liveGoldSpot] = await Promise.all([
+        Promise.allSettled([
+          this.config.ghostfolio && Object.keys(this.config.ghostfolio.accountMap).length > 0
+            ? readGhostfolioAssets(this.config.ghostfolio, {
+                holdingAccountIds: this.config.sources
+                  .filter((source) => source.enabled && source.kind === "dkb-fints")
+                  .flatMap((source) => dkbAccountIds(source))
+              })
+            : Promise.reject(new Error("Ghostfolio ist deaktiviert"))
+        ]),
+        this.getLiveGoldSpot(force)
       ]);
-      const value = buildDashboardAssets(this.db, this.config, market[0], generatedAt);
+      const value = buildDashboardAssets(this.db, this.config, market[0], generatedAt, { liveGoldSpot });
       this.assetsCache = { expiresAt: Date.now() + 5 * 60_000, value };
       return value;
     };
@@ -714,7 +738,8 @@ export class FinanceService {
 
   getDashboardCryptoAnalysis(): DashboardCryptoAnalysis {
     try {
-      return buildDashboardCryptoAnalysis(this.config);
+      const live = computeLiveSolanaRewards(this.db, this.config);
+      return buildDashboardCryptoAnalysis(this.config, new Date(), live);
     } catch (error) {
       throw new FinanceServiceError(
         error instanceof Error ? error.message : "Kryptoanalyse ist nicht verfügbar",

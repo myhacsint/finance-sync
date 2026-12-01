@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.57.0 - 2026-12-01
+
+- Physical gold assets (`physicalAssets`) are now dynamically valued via live XAU/EUR spot prices (`GC=F` / `EURUSD=X` via Ghostfolio with Yahoo Finance fallback, cached 30 minutes) and gracefully fall back to the latest documented valuation when offline.
+- Crypto origin & tax analysis (`dashboard-crypto-analysis`) now dynamically advances Solana staking rewards and §22 EStG yearly reward inflows from on-chain `holdings` deltas × daily `asset_market_snapshots` EUR spot rates, automatically pausing if post-baseline SOL trade/transfer activities occur.
+- Manual pension positions (`sutor-riester`, `alte-leipziger`) now automatically roll forward verified bank Sparplan contributions booked after the last confirmed PDF/snapshot date, transparently labeled as `[SCHÄTZUNG]` and resetting cleanly to zero upon new snapshot confirmation.
+
 ## 0.56.0 - 2026-12-01
 
 - Expense structure adjustments now support `validFromYear`/`validToYear` series (preventing silent 2027 drop-off for recurring adjustments such as company car and health subsidy).
