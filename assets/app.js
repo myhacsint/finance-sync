@@ -33,6 +33,7 @@ function navMarkup(compact=false){
   const activeExtra=extra.find(item=>item.view===navCurrent);
   return navItems.filter(item=>primary.includes(item.view)).map(link).join("")+'<details class="mobile-more"><summary class="nav-item'+(activeExtra?' is-current':'')+'" aria-label="Weitere Bereiche'+(activeExtra?', aktuell: '+esc(activeExtra.label):'')+'">'+icons.chevron+'<span>Mehr</span></summary><div class="mobile-more-menu">'+extra.map(link).join("")+'</div></details>';
 }
+let latestBadges=null;
 function renderNavigation(){document.getElementById("desktop-nav").innerHTML=navMarkup();document.getElementById("mobile-nav").innerHTML=navMarkup(true);applyNavBadges(latestBadges);}
 renderNavigation();
 
@@ -66,7 +67,6 @@ let expenseSearchValue="";
 let reviewFilter="all";
 let reviewSearch="";
 let newsletterSearchTimer=null;
-let latestBadges=null;
 let refreshGeneration=0;
 let refreshController;
 

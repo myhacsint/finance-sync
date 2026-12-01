@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.58.1 - 2026-12-01
+
+- Fixed `latestBadges` initialization order before initial `renderNavigation()` call in `assets/app.js`.
+
 ## 0.58.0 - 2026-12-01
 
 - Fixed two CSP-blocked inline event handlers (`onsearch`/`onblur` on Investment Cockpit search and `onblur` on DRV pension editor) by migrating them to delegated `data-fh-input` / `data-fh-blur` actions (`assets/ui-actions.js`).
