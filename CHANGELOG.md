@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.58.2 - 2026-12-01
+
+- Updated transitive `ws` dependency to address GHSA-37g9-w4hg-h9qr.
+
 ## 0.58.1 - 2026-12-01
 
 - Fixed `latestBadges` initialization order before initial `renderNavigation()` call in `assets/app.js`.
