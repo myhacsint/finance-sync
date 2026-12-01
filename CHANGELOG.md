@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.59.1 - 2026-12-01
+
+- Fixed mobile horizontal overflow (`scrollWidth`) on `#/overview` action strip and allocation rows.
+
 ## 0.59.0 - 2026-12-01
 
 - Redesigned navigation with 3 semantic desktop sidebar groups (`Fokus`, `Geld & Portfolio`, `Strategie & Betrieb`), promoting `Cashflow`, `Monatsabschluss`, and `Investments` to first-class navigation items with full mobile/tablet coverage.

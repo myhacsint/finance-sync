@@ -1854,14 +1854,30 @@ body.density-compact .overview-action{padding:11px 14px}
 body.density-compact .review-booking{padding:10px 14px;gap:10px}
 body.density-compact .newsletter-row-toggle{padding:10px 14px}
 
-.overview-action-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin:12px 0}
-.overview-action-strip .overview-action{margin:0}
+.overview-action-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px;margin:12px 0;min-width:0}
+.overview-action-strip .overview-action{margin:0;min-width:0;max-width:100%}
+.overview-action > div{min-width:0}
+.overview-action strong,.overview-action p{overflow-wrap:anywhere}
 
 .allocation-row-btn{
-  width:100%;background:none;border:0;text-align:left;cursor:pointer;
-  padding:6px 8px;margin:0 -8px;border-radius:8px;transition:background .12s;
+  width:100%;max-width:100%;min-width:0;background:none;border:0;text-align:left;cursor:pointer;
+  padding:6px;margin:0;border-radius:8px;transition:background .12s;
 }
 .allocation-row-btn:hover{background:var(--surface-2)}
+
+@media (max-width:720px){
+  .page-header{gap:12px}
+  .header-actions{gap:6px}
+  .header-cmdk-btn{min-width:36px;padding:8px 10px}
+  body.density-compact .wealth-overview,
+  body.density-compact .overview-panel,
+  body.density-compact .analysis-panel,
+  body.density-compact .assets-pane,
+  body.density-compact .expense-pane{padding:14px 14px}
+  .overview-action-strip{grid-template-columns:minmax(0,1fr)}
+  .overview-action-strip .overview-action{grid-template-columns:auto minmax(0,1fr);gap:8px 12px}
+  .overview-action-strip .overview-action .text-action{grid-column:1 / -1;justify-self:start;min-height:34px;padding:2px 0}
+}
 
 /* Slide-Over Detail Drawer */
 .fh-drawer{position:fixed;inset:0;z-index:80}
