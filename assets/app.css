@@ -1713,3 +1713,61 @@
 .review-batch-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px;padding:14px 16px;border:1px solid rgba(110,231,183,.3);border-radius:14px;background:rgba(16,185,129,.08)}
 .review-batch-bar small{display:block;color:var(--muted,#94a3b8);margin-top:2px}
 .review-suggestion-hint{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:rgba(56,189,248,.14);color:#7dd3fc;font-size:.78rem}
+
+/* v0.58.0 UI polish: Analysen tabs, Investment Cockpit signals, Review filters, Badges, Tooltips, Viewer mode */
+.analyses-tabs{display:flex;flex-wrap:wrap;gap:6px 18px;border-bottom:1px solid var(--line);margin:0 0 16px}
+.analyses-tab{appearance:none;background:none;border:0;border-bottom:3px solid transparent;padding:10px 4px;min-height:44px;font-size:15px;font-weight:600;color:var(--muted);cursor:pointer;transition:color .15s,border-color .15s}
+.analyses-tab:hover,.analyses-tab:focus-visible{color:var(--text)}
+.analyses-tab[aria-current="page"]{color:#75adff;border-bottom-color:var(--blue)}
+
+.newsletter-toolbar{grid-template-columns:1.1fr .8fr .8fr 1.4fr;align-items:end}
+.newsletter-toolbar input[type="search"],.review-filter-bar input[type="search"]{background:var(--surface-2,#0d1526);color:var(--text,#eef4ff);border:1px solid var(--line,#243247);border-radius:9px;padding:0 12px;font-size:14px;min-height:44px;outline:none;transition:border-color .15s,box-shadow .15s}
+.newsletter-toolbar input[type="search"]:focus,.review-filter-bar input[type="search"]:focus{border-color:var(--blue,#6ea8ff);box-shadow:0 0 0 3px rgba(110,168,255,.18)}
+.newsletter-toolbar-actions{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:10px;padding-top:4px}
+
+.signal-pill{display:inline-flex;align-items:center;margin:4px 6px 0 0;padding:2px 8px;border-radius:999px;font-style:normal;font-size:11px;font-weight:600;line-height:1.4}
+.signal-entry{background:rgba(16,185,129,.18);color:#6ee7b7;border:1px solid rgba(16,185,129,.35)}
+.signal-near-entry{background:rgba(56,189,248,.16);color:#7dd3fc;border:1px solid rgba(56,189,248,.32)}
+.signal-target{background:rgba(245,158,11,.16);color:#fcd34d;border:1px solid rgba(245,158,11,.32)}
+.signal-invalidation{background:rgba(248,113,113,.16);color:#fca5a5;border:1px solid rgba(248,113,113,.32)}
+.signal-stale{background:rgba(148,163,184,.12);color:var(--muted);border:1px solid rgba(148,163,184,.22)}
+.newsletter-row.is-stale{opacity:.66}
+.newsletter-row.has-signal{border-left:3px solid rgba(16,185,129,.65)}
+
+@media (max-width:760px){
+  .newsletter-row-toggle{grid-template-columns:minmax(0,1fr) auto 18px}
+  .newsletter-row-toggle > span:nth-child(4),.newsletter-row-toggle > span:nth-child(5){display:block}
+  .newsletter-row-toggle > span:nth-child(4){grid-column:1}
+  .newsletter-row-toggle > span:nth-child(5){grid-column:2;text-align:right}
+  .newsletter-row-toggle > span:nth-child(6){display:none}
+}
+
+.review-filter-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.filter-pills{display:flex;flex-wrap:wrap;gap:8px}
+.filter-pill{appearance:none;background:var(--surface-2,#0d1526);color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;cursor:pointer;min-height:36px;transition:all .15s}
+.filter-pill:hover{color:var(--text);border-color:var(--blue)}
+.filter-pill.is-active{background:rgba(110,168,255,.16);color:#93c5fd;border-color:var(--blue)}
+.review-filter-bar input[type="search"]{min-width:220px;flex:1 1 220px;max-width:360px}
+
+.nav-item{position:relative}
+.nav-badge{margin-left:auto;padding:1px 7px;border-radius:999px;background:rgba(245,158,11,.2);color:#fcd34d;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.nav-dot{width:8px;height:8px;border-radius:50%;margin-left:auto;background:var(--amber,#f59e0b)}
+.nav-dot.tone-critical{background:var(--red,#f87171)}
+.mobile-nav .nav-badge{position:absolute;top:4px;right:8px;margin:0;padding:0 5px;font-size:10px}
+.mobile-nav .nav-dot{position:absolute;top:6px;right:12px;margin:0}
+
+.overview-review-action{margin-top:10px}
+.interactive-chart{position:relative}
+.chart-tooltip{position:sticky;top:0;margin:0 0 8px;padding:6px 12px;border-radius:8px;background:rgba(15,23,42,.92);border:1px solid rgba(110,168,255,.35);color:var(--text,#eef4ff);font-size:13px;font-variant-numeric:tabular-nums;text-align:center}
+.chart-hit{fill:transparent;cursor:crosshair}
+.chart-crosshair{stroke:rgba(110,168,255,.55);stroke-width:1.25;stroke-dasharray:4 4;pointer-events:none}
+.chart-dot{fill:#6ea8ff;stroke:#080d19;stroke-width:2;pointer-events:none}
+
+body[data-role="viewer"] .newsletter-actions,
+body[data-role="viewer"] .review-batch-bar,
+body[data-role="viewer"] .review-booking button,
+body[data-role="viewer"] .review-candidate button,
+body[data-role="viewer"] .optimization-card button,
+body[data-role="viewer"] .month-close,
+body[data-role="viewer"] .scenario-management,
+body[data-role="viewer"] .status-actions button{display:none!important}

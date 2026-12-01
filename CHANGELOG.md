@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.58.0 - 2026-12-01
+
+- Fixed two CSP-blocked inline event handlers (`onsearch`/`onblur` on Investment Cockpit search and `onblur` on DRV pension editor) by migrating them to delegated `data-fh-input` / `data-fh-blur` actions (`assets/ui-actions.js`).
+- Styled Investment Cockpit and Review search inputs consistently with the dark theme and fixed mobile Investment Cockpit rows to display current price and target zone directly.
+- Investment Cockpit now displays live price-zone signal badges (`In Einstiegszone`, `In Zielzone`, etc.), includes an **„Aktive Signale“** filter toggle, prioritizes active hits above stale (>14d) entries, and pairs with an explicit top tab bar (`Ausgabenstruktur · Investment-Cockpit · Krypto & Steuer`) across `#/analyses`.
+- Review (`#/review`) adds filter pills (`Alle`, `Sichere Vorschläge`, `PayPal`, `Amazon`, `Ohne Vorschlag`), live search, and scroll-position preservation on single saves.
+- Overview shows a non-blocking action card for pending uncategorized bookings and sidebar badges (`GET /api/dashboard/badges`), while Wealth History and Decision Lab charts gain interactive hover/tap tooltips.
+- Viewer mode (`body[data-role="viewer"]`) now hides mutating controls cleanly instead of showing buttons that return 403.
+
 ## 0.57.0 - 2026-12-01
 
 - Physical gold assets (`physicalAssets`) are now dynamically valued via live XAU/EUR spot prices (`GC=F` / `EURUSD=X` via Ghostfolio with Yahoo Finance fallback, cached 30 minutes) and gracefully fall back to the latest documented valuation when offline.

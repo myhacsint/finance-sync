@@ -424,3 +424,15 @@ test("Jetzt abrufen zeigt Ergebnis und HTTP-500-Fehlertext sichtbar an", () => {
   assert.match(clientSource, /function showSyncResult\(/);
   assert.match(clientSource, /scrollIntoView/);
 });
+
+test("UI enthält keine CSP-blockierten Inline-Event-Handler und bindet neue Signale/Filter/Tooltips ein", () => {
+  const html = renderShell("https://finance.local:8080");
+  assert.doesNotMatch(html, /\son(?:click|change|input|search|blur|submit|keydown)=/i);
+  assert.doesNotMatch(clientSource, /\son(?:click|change|input|search|blur|submit|keydown)=/i);
+  assert.match(clientSource, /analyses-tabs/);
+  assert.match(clientSource, /toggleNewsletterSignalsOnly/);
+  assert.match(clientSource, /review-filter-bar/);
+  assert.match(clientSource, /chart-tooltip/);
+  assert.match(stylesheetSource, /\.newsletter-toolbar input\[type="search"\]/);
+  assert.match(stylesheetSource, /body\[data-role="viewer"\] \.newsletter-actions/);
+});

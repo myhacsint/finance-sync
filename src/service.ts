@@ -140,6 +140,8 @@ import {
   type DashboardWealthHistory
 } from "./dashboard-wealth-history.js";
 import type { NewsletterAnalysis } from "./types.js";
+import { buildCouncilInvestmentSnapshot, type ZoneProximitySignal } from "./council-investment.js";
+import { buildHealth } from "./health.js";
 
 export class FinanceServiceError extends Error {
   constructor(message: string, readonly status: number) {
@@ -195,6 +197,8 @@ export class FinanceService {
     state: "empty" | "ready";
     items: NewsletterAnalysis[];
     prices: Array<{ symbol: string; name: string; priceMinor: number; currency: string; capturedAt?: string }>;
+    signalsByKey: Record<string, { priceSignal: ZoneProximitySignal | null; stale: boolean }>;
+    activeSignalsCount: number;
   }> {
     const items = this.db.listNewsletterAnalyses(limit);
     let prices: Array<{ symbol: string; name: string; priceMinor: number; currency: string; capturedAt?: string; source?: string }> = [];
@@ -221,11 +225,65 @@ export class FinanceService {
         // The analysis remains usable when optional live quote context is unavailable.
       }
     }
-    return {
-      generatedAt: new Date().toISOString(),
+    const generatedAt = new Date().toISOString();
+    const council = buildCouncilInvestmentSnapshot({
+      generatedAt,
       state: items.length === 0 ? "empty" : "ready",
       items,
       prices
+    });
+    const signalsByKey: Record<string, { priceSignal: ZoneProximitySignal | null; stale: boolean }> = {};
+    for (const group of council.instrumentGroups) {
+      signalsByKey[group.instrumentKey] = {
+        priceSignal: group.priceSignal ?? null,
+        stale: Boolean(group.stale)
+      };
+    }
+    return {
+      generatedAt,
+      state: items.length === 0 ? "empty" : "ready",
+      items,
+      prices,
+      signalsByKey,
+      activeSignalsCount: council.counts.activeSignals ?? 0
+    };
+  }
+
+  async getDashboardBadges(includeReview = false): Promise<{
+    healthStatus: "ok" | "warning" | "critical";
+    healthWarnings: number;
+    healthCritical: number;
+    reviewUncategorized: number | null;
+    reviewSuggestedHigh: number | null;
+    staleNewsletters: number;
+  }> {
+    const health = buildHealth(this.db, this.config);
+    let reviewUncategorized: number | null = null;
+    let reviewSuggestedHigh: number | null = null;
+    if (this.config.actual?.enabled) {
+      const window = reviewWindowSelection(new Date(), this.config.timezone, 6);
+      const cacheKey = `${window.startDate}:${window.currentEndDate}`;
+      const cached = this.reviewCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        reviewUncategorized = cached.value.lines.filter((line) => !line.categorized).length;
+        reviewSuggestedHigh = cached.value.lines.filter((line) => !line.categorized && line.suggestion?.confidence === "high").length;
+      } else if (includeReview) {
+        try {
+          const review = await this.getDashboardReview(false, 6);
+          reviewUncategorized = review.counts.uncategorized;
+          reviewSuggestedHigh = review.counts.suggestedHigh ?? 0;
+        } catch {
+          // Non-fatal badge hint
+        }
+      }
+    }
+    return {
+      healthStatus: health.status,
+      healthWarnings: health.warnings.length,
+      healthCritical: health.critical.length,
+      reviewUncategorized,
+      reviewSuggestedHigh,
+      staleNewsletters: health.dataQuality?.staleUnreviewedNewsletters ?? 0
     };
   }
 

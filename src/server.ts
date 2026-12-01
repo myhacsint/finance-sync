@@ -524,6 +524,9 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/dashboard/month-check") {
       return json(res, 200, await service.getDashboardMonthCheck(url.searchParams.get("month") ?? undefined,url.searchParams.get("refresh")==="1"));
     }
+    if (req.method === "GET" && url.pathname === "/api/dashboard/badges") {
+      return json(res, 200, await service.getDashboardBadges(url.searchParams.get("review") === "1"));
+    }
     if (req.method === "GET" && url.pathname === "/api/dashboard/review") {
       return json(res, 200, await service.getDashboardReview(
         url.searchParams.get("refresh") === "1",

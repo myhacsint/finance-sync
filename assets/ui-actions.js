@@ -14,11 +14,12 @@ function registerUiActions(actions){
     if(/^'[^'\\]*'$/.test(token))return token.slice(1,-1);
     throw new Error("Ungültige Bedienaktion");
   }
-  for(const type of ["click","change","submit","input","keydown"]){
+  for(const type of ["click","change","submit","input","keydown","focusout"]){
+    const attr='data-fh-'+(type==="focusout"?"blur":type);
     document.addEventListener(type,event=>{
-      const element=event.target.closest?.('[data-fh-'+type+']');
+      const element=event.target.closest?.('['+attr+']');
       if(!element||element.disabled)return;
-      const text=element.getAttribute('data-fh-'+type);
+      const text=element.getAttribute(attr);
       const match=/^([a-zA-Z][\w]*)\((.*)\)$/.exec(text);
       if(!match||!Object.hasOwn(actions,match[1]))return;
       if(type==="submit")event.preventDefault();

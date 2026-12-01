@@ -33,7 +33,7 @@ function navMarkup(compact=false){
   const activeExtra=extra.find(item=>item.view===navCurrent);
   return navItems.filter(item=>primary.includes(item.view)).map(link).join("")+'<details class="mobile-more"><summary class="nav-item'+(activeExtra?' is-current':'')+'" aria-label="Weitere Bereiche'+(activeExtra?', aktuell: '+esc(activeExtra.label):'')+'">'+icons.chevron+'<span>Mehr</span></summary><div class="mobile-more-menu">'+extra.map(link).join("")+'</div></details>';
 }
-function renderNavigation(){document.getElementById("desktop-nav").innerHTML=navMarkup();document.getElementById("mobile-nav").innerHTML=navMarkup(true)}
+function renderNavigation(){document.getElementById("desktop-nav").innerHTML=navMarkup();document.getElementById("mobile-nav").innerHTML=navMarkup(true);applyNavBadges(latestBadges);}
 renderNavigation();
 
 let token=sessionStorage.getItem("financeToken")||localStorage.getItem("financeToken")||"";
@@ -63,6 +63,10 @@ let currentPensionFileName="";
 let currentSutorPreview=null;
 let currentSutorRevisions=[];
 let expenseSearchValue="";
+let reviewFilter="all";
+let reviewSearch="";
+let newsletterSearchTimer=null;
+let latestBadges=null;
 let refreshGeneration=0;
 let refreshController;
 
@@ -114,7 +118,7 @@ function toggleSutorConfirmation(element){document.getElementById("sutor-confirm
 function setNewsletterSource(value){setNewsletterFilters({source:value});}
 function setNewsletterState(value){setNewsletterFilters({state:value});}
 function activateAnalysisPosition(event,key){if(event.key==="Enter"||event.key===" "){event.preventDefault();toggleAnalysisPosition(key);}}
-registerUiActions({headerAction,activateAnalysisPosition,applyAnalysisFilters,applyDecisionLab,applyFireScenario,applyNamedScenario,applyRecurringFilters,applyReviewBatchSuggestions,archiveStaleNewsletters,closeReviewMonth,compareNamedScenarios,confirmManual,confirmPension,confirmSutor,continueDkb,deleteLifeEvent,deleteMerchantRule,discardPension,discardSutor,exportNow,filterExpenseCategories,importMilesMore,openManual,pensionFileSelected,preflightDkb,previewManual,previewMilesMore,previewPensionFire,reconcile,refresh,resetMilesMorePreview,saveLifeEvent,saveMerchantRule,saveNamedScenario,saveRecurringDecision,saveRecurringOptimization,saveReviewTransaction,setAnalysisView,setAssetArea,setCashflowMonths,setExpenseAccount,setExpenseCategory,setExpensePage,setExpensePeriod,setFireCategoryDetailPeriod,setLabView,setNewsletterGroupState,setNewsletterSource,setNewsletterState,setReviewMonths,setSpendingOffset,setWealthHistoryRange,shiftCashflow,shiftSpending,sutorFileSelected,syncSource,toggleAnalysisCategories,toggleAnalysisPosition,toggleAssetHoldings,toggleConfirmation,toggleExpenseCategories,toggleExpenseSort,toggleFireCategoryDetail,toggleNewsletter,toggleRecurringCandidate,toggleSutorConfirmation,updateExpenseSearch,uploadPension,uploadSutor});
+registerUiActions({headerAction,activateAnalysisPosition,applyAnalysisFilters,applyDecisionLab,applyFireScenario,applyNamedScenario,applyRecurringFilters,applyReviewBatchSuggestions,archiveStaleNewsletters,closeReviewMonth,compareNamedScenarios,confirmManual,confirmPension,confirmSutor,continueDkb,deleteLifeEvent,deleteMerchantRule,discardPension,discardSutor,exportNow,filterExpenseCategories,importMilesMore,openManual,pensionFileSelected,preflightDkb,previewManual,previewMilesMore,previewPensionFire,reconcile,refresh,resetMilesMorePreview,saveLifeEvent,saveMerchantRule,saveNamedScenario,saveRecurringDecision,saveRecurringOptimization,saveReviewTransaction,setAnalysisView,setAssetArea,setCashflowMonths,setExpenseAccount,setExpenseCategory,setExpensePage,setExpensePeriod,setFireCategoryDetailPeriod,setLabView,setNewsletterGroupState,setNewsletterSearch,setNewsletterSource,setNewsletterState,setReviewFilter,setReviewMonths,setReviewSearch,setSpendingOffset,setWealthHistoryRange,shiftCashflow,shiftSpending,sutorFileSelected,syncSource,toggleAnalysisCategories,toggleAnalysisPosition,toggleAssetHoldings,toggleConfirmation,toggleExpenseCategories,toggleExpenseSort,toggleFireCategoryDetail,toggleNewsletter,toggleNewsletterSignalsOnly,toggleRecurringCandidate,toggleSutorConfirmation,updateExpenseSearch,updatePensionField,uploadPension,uploadSutor});
 function esc(value){return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]))}
 function encoded(value){return encodeURIComponent(String(value))}
 function formatDate(value,withTime=false){
@@ -642,8 +646,14 @@ function renderWealthHistory(data){
   const paths=segments.map(segment=>'<path class="wealth-history-line '+esc(segment.quality)+'" d="M'+segment.points.map(pair=>pair.map(value=>value.toFixed(1)).join(" ")).join("L")+'"/>').join("");
   const first=points[0],last=points.at(-1);
   const label='Vermögensentwicklung von '+formatDate(first.date)+' bis '+formatDate(last.date)+', von '+moneyWhole(first.totalMinor)+' auf '+moneyWhole(last.totalMinor)+'. Frühere unvollständige Abschnitte sind gestrichelt.';
+  const hitWidth=Math.max(8,708/Math.max(1,points.length));
+  const hitTargets=points.map((point,index)=>{
+    const px=x(index),py=y(point.totalMinor);
+    const tip=formatDate(point.date)+' · Gesamt '+moneyWhole(point.totalMinor)+' · Liquidität '+moneyWhole(point.cashMinor)+' · Anlagen '+moneyWhole(point.investmentsMinor);
+    return '<rect class="chart-hit" x="'+(px-hitWidth/2).toFixed(1)+'" y="28" width="'+hitWidth.toFixed(1)+'" height="202" data-tip="'+esc(tip)+'" data-cx="'+px.toFixed(1)+'" data-cy="'+py.toFixed(1)+'"/>';
+  }).join("");
   const rows=points.map(point=>'<tr><th>'+formatDate(point.date)+'</th><td>'+moneyWhole(point.totalMinor)+'</td><td>'+moneyWhole(point.cashMinor)+'</td><td>'+moneyWhole(point.investmentsMinor)+'</td><td>'+(point.quality==="measured"?'Gemessen':point.quality==="reconstructed"?'Rekonstruiert [SCHÄTZUNG]':'Unvollständig [SCHÄTZUNG]')+'</td></tr>').join("");
-  target.innerHTML='<div class="wealth-history-summary"><span>'+esc(formatDate(first.date))+'</span><strong>'+moneyWhole(last.totalMinor)+'</strong><span>'+signedMoneyWhole(last.totalMinor-first.totalMinor)+'</span></div><figure class="wealth-history-chart"><svg viewBox="0 0 800 270" role="img" aria-label="'+esc(label)+'"><g class="wealth-history-grid"><path d="M54 40H762M54 132H762M54 224H762"/></g><g class="wealth-history-axis"><text x="46" y="44" text-anchor="end">'+numberWhole(max)+'</text><text x="46" y="136" text-anchor="end">'+numberWhole(Math.round((max+min)/2))+'</text><text x="46" y="228" text-anchor="end">'+numberWhole(min)+'</text><text x="54" y="254">'+esc(formatDate(first.date))+'</text><text x="762" y="254" text-anchor="end">'+esc(formatDate(last.date))+'</text></g>'+paths+'</svg><figcaption>'+esc(data.coverage.note)+' <span class="comparison-estimate">[SCHÄTZUNG]</span></figcaption></figure><div class="wealth-history-legend"><span><i class="measured"></i>Gemessen</span><span><i class="reconstructed"></i>Rekonstruiert</span><span><i class="partial"></i>Unvollständig</span></div><div class="sr-only"><table><caption>'+esc(label)+'</caption><thead><tr><th>Datum</th><th>Gesamt</th><th>Liquidität</th><th>Anlagen</th><th>Datenqualität</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  target.innerHTML='<div class="wealth-history-summary"><span>'+esc(formatDate(first.date))+'</span><strong>'+moneyWhole(last.totalMinor)+'</strong><span>'+signedMoneyWhole(last.totalMinor-first.totalMinor)+'</span></div><figure class="wealth-history-chart interactive-chart"><div class="chart-tooltip" aria-live="polite" hidden></div><svg viewBox="0 0 800 270" role="img" aria-label="'+esc(label)+'"><g class="wealth-history-grid"><path d="M54 40H762M54 132H762M54 224H762"/></g><g class="wealth-history-axis"><text x="46" y="44" text-anchor="end">'+numberWhole(max)+'</text><text x="46" y="136" text-anchor="end">'+numberWhole(Math.round((max+min)/2))+'</text><text x="46" y="228" text-anchor="end">'+numberWhole(min)+'</text><text x="54" y="254">'+esc(formatDate(first.date))+'</text><text x="762" y="254" text-anchor="end">'+esc(formatDate(last.date))+'</text></g>'+paths+'<line class="chart-crosshair" x1="0" y1="32" x2="0" y2="224" hidden/><circle class="chart-dot" cx="0" cy="0" r="4.5" hidden/>'+hitTargets+'</svg><figcaption>'+esc(data.coverage.note)+' <span class="comparison-estimate">[SCHÄTZUNG]</span></figcaption></figure><div class="wealth-history-legend"><span><i class="measured"></i>Gemessen</span><span><i class="reconstructed"></i>Rekonstruiert</span><span><i class="partial"></i>Unvollständig</span></div><div class="sr-only"><table><caption>'+esc(label)+'</caption><thead><tr><th>Datum</th><th>Gesamt</th><th>Liquidität</th><th>Anlagen</th><th>Datenqualität</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
 function setWealthHistoryRange(range){
   if(!["1m","ytd","1y","max"].includes(range))return;
@@ -738,7 +748,7 @@ function renderOverview(data,history){
       <div><span class="wealth-label">Gesamtvermögen</span><strong class="wealth-value">'+moneyWhole(total)+'</strong><p class="wealth-date">Stand '+esc(formatDate(data.generatedAt))+' · Bankkonten und Anlagen</p>'+comparisonSummary+'</div>\
       <div class="wealth-composition"><div class="wealth-health">'+statusIcon(automaticOk?"ok":"warning")+'<span>'+(automaticOk?'Automatische Quellen aktuell':'Quellenstatus mit Hinweisen')+'</span></div>'+composition+'<div class="composition-legend"><span><i class="composition-cash"></i>Liquidität <strong>'+moneyWhole(data.cash.amountMinor)+'</strong></span><span><i class="composition-investments"></i>Anlagen <strong>'+moneyWhole(data.investments.amountMinor)+'</strong></span></div></div>\
       '+historyPanel+wealthBridge+comparisonPanel+'\
-    </section>'+warning+action+'\
+    </section>'+warning+action+'<div id="overview-review-slot"></div>\
     <div class="overview-dashboard-grid">\
       <section class="overview-panel" data-month-count="'+months.length+'" aria-labelledby="cashflow-title"><div class="panel-header cashflow-panel-header"><div><h2 id="cashflow-title">Geldfluss</h2><p class="cashflow-period">'+esc(rangeLabel)+' <span aria-hidden="true">·</span> '+esc(rangeDetail)+'</p></div><div class="period-controls" aria-label="Zeitraum für Geldfluss"><button class="range-previous" type="button" data-fh-click="shiftCashflow(1)" aria-label="Einen Monat zurück" title="Einen Monat zurück">'+icons.chevron+'</button><label class="sr-only" for="cashflow-window">Angezeigter Zeitraum</label><select class="cashflow-window" id="cashflow-window" name="cashflow-window" autocomplete="off" data-fh-change="setCashflowMonths(this.value)"><option value="4"'+(range.months===4?' selected':'')+'>4 Monate</option><option value="6"'+(range.months===6?' selected':'')+'>6 Monate</option><option value="12"'+(range.months===12?' selected':'')+'>12 Monate</option></select><button class="range-next" type="button" data-fh-click="shiftCashflow(-1)" aria-label="Einen Monat vor" title="Einen Monat vor"'+(range.offset===0?' disabled':'')+'>'+icons.chevron+'</button></div></div>'+cashflow+'</section>\
       <section class="overview-panel" aria-labelledby="allocation-title"><div class="panel-header"><h2 id="allocation-title">Vermögensaufteilung</h2><a class="panel-link" href="?assetArea=all#/assets">Details in Vermögen</a></div><div class="allocation-list">'+allocationRows+'</div></section>\
@@ -747,7 +757,78 @@ function renderOverview(data,history){
     </div>';
   document.getElementById("dashboard").setAttribute("aria-busy","false");
   renderWealthHistory(history);
+  renderOverviewReviewCard(latestBadges);
+  void refreshBadges(true);
 }
+function renderOverviewReviewCard(badges){
+  const slot=document.getElementById("overview-review-slot");
+  if(!slot)return;
+  if(!badges||!badges.reviewUncategorized||document.body.dataset.role==="viewer"){slot.innerHTML="";return;}
+  const high=badges.reviewSuggestedHigh||0;
+  const sub=high>0?high+' sichere Vorschläge per 1-Klick bereit':'Offene Buchungen in Actual zuordnen';
+  slot.innerHTML='<section class="overview-action overview-review-action" aria-label="Offene Buchungen prüfen"><span class="task-mark">'+icons.check+'</span><div><strong>'+badges.reviewUncategorized+' offene Buchungen prüfen</strong><p>'+esc(sub)+'</p></div><a class="text-action" href="#/review"><span><span class="to-prefix">Zu </span>Prüfen</span>'+icons.chevron+'</a></section>';
+}
+function applyNavBadges(badges){
+  if(!badges)return;
+  document.querySelectorAll('a.nav-item[href="#/review"]').forEach(link=>{
+    let badge=link.querySelector(".nav-badge");
+    if(badges.reviewUncategorized>0&&document.body.dataset.role!=="viewer"){
+      if(!badge){badge=document.createElement("span");badge.className="nav-badge";link.appendChild(badge);}
+      badge.textContent=badges.reviewUncategorized>99?"99+":String(badges.reviewUncategorized);
+    }else if(badge){badge.remove();}
+  });
+  document.querySelectorAll('a.nav-item[href="#/data-status"]').forEach(link=>{
+    let dot=link.querySelector(".nav-dot");
+    if(badges.healthStatus&&badges.healthStatus!=="ok"){
+      if(!dot){dot=document.createElement("span");dot.className="nav-dot tone-"+badges.healthStatus;dot.setAttribute("aria-label","Statushinweis");link.appendChild(dot);}
+    }else if(dot){dot.remove();}
+  });
+}
+async function refreshBadges(includeReview=false){
+  try{
+    const data=await call("/api/dashboard/badges"+(includeReview?"?review=1":""));
+    latestBadges=data;
+    applyNavBadges(data);
+    renderOverviewReviewCard(data);
+  }catch{
+    // Non-fatal optional UI hints
+  }
+}
+document.addEventListener("pointermove",event=>{
+  const hit=event.target.closest?.(".chart-hit");
+  if(!hit)return;
+  const figure=hit.closest(".interactive-chart");
+  if(!figure)return;
+  const tip=figure.querySelector(".chart-tooltip");
+  const line=figure.querySelector(".chart-crosshair");
+  const dot=figure.querySelector(".chart-dot");
+  if(tip){tip.textContent=hit.dataset.tip||"";tip.hidden=false;}
+  if(line){line.setAttribute("x1",hit.dataset.cx);line.setAttribute("x2",hit.dataset.cx);line.hidden=false;}
+  if(dot){dot.setAttribute("cx",hit.dataset.cx);dot.setAttribute("cy",hit.dataset.cy);dot.hidden=false;}
+});
+document.addEventListener("pointerdown",event=>{
+  const hit=event.target.closest?.(".chart-hit");
+  if(!hit)return;
+  const figure=hit.closest(".interactive-chart");
+  if(!figure)return;
+  const tip=figure.querySelector(".chart-tooltip");
+  const line=figure.querySelector(".chart-crosshair");
+  const dot=figure.querySelector(".chart-dot");
+  if(tip){tip.textContent=hit.dataset.tip||"";tip.hidden=false;}
+  if(line){line.setAttribute("x1",hit.dataset.cx);line.setAttribute("x2",hit.dataset.cx);line.hidden=false;}
+  if(dot){dot.setAttribute("cx",hit.dataset.cx);dot.setAttribute("cy",hit.dataset.cy);dot.hidden=false;}
+});
+document.addEventListener("pointerout",event=>{
+  const figure=event.target.closest?.(".interactive-chart");
+  if(!figure)return;
+  if(event.relatedTarget&&figure.contains(event.relatedTarget))return;
+  const tip=figure.querySelector(".chart-tooltip");
+  const line=figure.querySelector(".chart-crosshair");
+  const dot=figure.querySelector(".chart-dot");
+  if(tip)tip.hidden=true;
+  if(line)line.hidden=true;
+  if(dot)dot.hidden=true;
+});
 
 function expenseDate(value){
   const parts=String(value||"").split("-");
@@ -880,10 +961,20 @@ function renderAnalysesError(error){
   document.getElementById("dashboard").setAttribute("aria-busy","false");
   msg(error?.message||"Die Analyse konnte nicht geladen werden.",true);
 }
+function analysesTabsMarkup(current){
+  const tabs=[
+    {id:"expense-structure",label:"Ausgabenstruktur"},
+    {id:"investment-newsletters",label:"Investment-Cockpit"},
+    {id:"crypto-origin-tax",label:"Krypto & Steuer"}
+  ];
+  return '<nav class="analyses-tabs" aria-label="Analysebereiche">'+tabs.map(tab=>'<button type="button" class="analyses-tab" aria-current="'+(tab.id===current?'page':'false')+'" data-fh-click="setAnalysisView(&quot;'+tab.id+'&quot;)">'+tab.label+'</button>').join("")+'</nav>';
+}
 function newsletterSource(item){return item.source||(/hkcm|hopf|klinkm/i.test(item.subject+" "+item.sender)?"HKCM":/friedrich/i.test(item.subject+" "+item.sender)?"Friedrich Report":"Newsletter")}
 function newsletterGroups(data){
   const normalized=value=>String(value||"").toLocaleUpperCase("de-DE").replace(/[^A-Z0-9ÄÖÜ]/g,"");
   const prices=new Map((data.prices||[]).flatMap(price=>[[normalized(price.symbol),price],[normalized(price.name),price]]));
+  const signalsByKey=data.signalsByKey||{};
+  const generatedMs=Date.parse(data.generatedAt||"")||Date.now();
   const groups=new Map();
   (data.items||[]).forEach(item=>(item.theses||[]).forEach(thesis=>{
     const key=(thesis.ticker||thesis.instrument).trim().toLocaleUpperCase("de-DE");
@@ -897,27 +988,49 @@ function newsletterGroups(data){
     const latest=group.items[0];const thesis=group.theses[0];
     group.latest=latest;group.thesis=thesis;group.price=prices.get(normalized(group.ticker))||prices.get(normalized(group.instrument))||null;
     group.state=group.items.every(item=>item.state==="REVIEWED")?"REVIEWED":group.items.every(item=>item.state==="DISMISSED")?"DISMISSED":"UNREVIEWED";
+    const meta=signalsByKey[group.key]||signalsByKey[String(group.ticker||"").toUpperCase()]||null;
+    group.priceSignal=meta?.priceSignal||null;
+    const latestMs=Date.parse(latest?.receivedAt||"");
+    group.stale=meta?Boolean(meta.stale):(Number.isFinite(latestMs)?(generatedMs-latestMs)>14*86_400_000:false);
     return group;
-  }).sort((a,b)=>String(b.latest.receivedAt).localeCompare(String(a.latest.receivedAt)));
+  }).sort((a,b)=>{
+    const aActive=Number(!a.stale&&Boolean(a.priceSignal));
+    const bActive=Number(!b.stale&&Boolean(b.priceSignal));
+    if(bActive!==aActive)return bActive-aActive;
+    const aFresh=Number(!a.stale),bFresh=Number(!b.stale);
+    if(bFresh!==aFresh)return bFresh-aFresh;
+    return String(b.latest.receivedAt).localeCompare(String(a.latest.receivedAt));
+  });
 }
 function newsletterStance(value){return {BULLISH:"Bullisch",BEARISH:"Bärisch",NEUTRAL:"Neutral",MIXED:"Widersprüchlich"}[value]||value}
 function newsletterState(value){return {UNREVIEWED:"Ungeprüft",REVIEWED:"Geprüft",DISMISSED:"Ausgeblendet"}[value]||value}
-function newsletterSelection(){const params=new URLSearchParams(location.search);return {source:params.get("newsletterSource")||"all",state:params.get("newsletterState")||"UNREVIEWED",search:(params.get("newsletterSearch")||"").slice(0,80),open:params.get("newsletterOpen")||""}}
-function setNewsletterFilters(changes){const params=new URLSearchParams(location.search);const names={source:"newsletterSource",state:"newsletterState",search:"newsletterSearch",open:"newsletterOpen"};Object.entries(changes).forEach(([key,value])=>{const name=names[key],text=String(value||"").trim();if(!text||text==="all"||(key==="state"&&text==="UNREVIEWED"))params.delete(name);else params.set(name,text)});history.pushState(null,"",(params.toString()?"?"+params:location.pathname)+location.hash);renderInvestmentNewsletters(currentNewsletterData)}
+function newsletterSignalClass(signal){
+  if(!signal)return "";
+  if(signal.kind==="in-entry")return "signal-entry";
+  if(signal.kind==="near-entry")return "signal-near-entry";
+  if(signal.kind==="in-target"||signal.kind==="near-target")return "signal-target";
+  return "signal-invalidation";
+}
+function newsletterSelection(){const params=new URLSearchParams(location.search);return {source:params.get("newsletterSource")||"all",state:params.get("newsletterState")||"UNREVIEWED",search:(params.get("newsletterSearch")||"").slice(0,80),open:params.get("newsletterOpen")||"",signalsOnly:params.get("newsletterSignals")==="active"}}
+function setNewsletterFilters(changes){const params=new URLSearchParams(location.search);const names={source:"newsletterSource",state:"newsletterState",search:"newsletterSearch",open:"newsletterOpen",signalsOnly:"newsletterSignals"};Object.entries(changes).forEach(([key,value])=>{const name=names[key];if(key==="signalsOnly"){if(value)params.set(name,"active");else params.delete(name);return;}const text=String(value||"").trim();if(!text||text==="all"||(key==="state"&&text==="UNREVIEWED"))params.delete(name);else params.set(name,text)});history.pushState(null,"",(params.toString()?"?"+params:location.pathname)+location.hash);renderInvestmentNewsletters(currentNewsletterData)}
+function setNewsletterSearch(value){clearTimeout(newsletterSearchTimer);newsletterSearchTimer=setTimeout(()=>{setNewsletterFilters({search:value});const input=document.getElementById("newsletter-search-input");if(input){input.focus();input.setSelectionRange(input.value.length,input.value.length);}},200)}
+function toggleNewsletterSignalsOnly(){const s=newsletterSelection();setNewsletterFilters({signalsOnly:!s.signalsOnly})}
 function toggleNewsletter(key){const state=newsletterSelection();setNewsletterFilters({open:state.open===key?"":key})}
 async function setNewsletterGroupState(key,state){const group=newsletterGroups(currentNewsletterData).find(item=>item.key===key);if(!group)return;await Promise.all(group.items.map(item=>call("/api/dashboard/investment-newsletters/"+encodeURIComponent(item.messageId)+"/state",{method:"PATCH",body:JSON.stringify({state})})));msg(state==="REVIEWED"?"Auswertung als geprüft markiert.":"Auswertung ausgeblendet.");const data=await call("/api/dashboard/investment-newsletters?limit=500");renderInvestmentNewsletters(data)}
 async function archiveStaleNewsletters(){try{msg("Alte Newsletter-Auswertungen (> 14 Tage) werden ausgeblendet …");const res=await call("/api/dashboard/investment-newsletters/archive-stale",{method:"POST",body:JSON.stringify({maxAgeDays:14})});const data=await call("/api/dashboard/investment-newsletters?limit=500");renderInvestmentNewsletters(data);msg(res.dismissed>0?res.dismissed+" ältere Auswertungen ausgeblendet.":"Keine ungeprüften Auswertungen älter als 14 Tage.");}catch(error){msg(error.message,true)}}
 function renderInvestmentNewsletters(data){
   currentNewsletterData=data;const selection=newsletterSelection();let groups=newsletterGroups(data);
-  groups=groups.filter(group=>(selection.source==="all"||group.sources.has(selection.source))&&(selection.state==="all"||group.state===selection.state)&&(!selection.search||(group.instrument+" "+(group.ticker||"")+" "+group.assetClass).toLocaleLowerCase("de-DE").includes(selection.search.toLocaleLowerCase("de-DE"))));
+  const activeSignalsTotal=groups.filter(group=>!group.stale&&Boolean(group.priceSignal)&&(selection.state==="all"||group.state===selection.state)).length;
+  groups=groups.filter(group=>(selection.source==="all"||group.sources.has(selection.source))&&(selection.state==="all"||group.state===selection.state)&&(!selection.signalsOnly||(!group.stale&&Boolean(group.priceSignal)))&&(!selection.search||(group.instrument+" "+(group.ticker||"")+" "+group.assetClass+" "+(group.priceSignal?.label||"")).toLocaleLowerCase("de-DE").includes(selection.search.toLocaleLowerCase("de-DE"))));
+  const signalToggle='<button class="button '+(selection.signalsOnly?'':'secondary')+'" type="button" aria-pressed="'+String(selection.signalsOnly)+'" data-fh-click="toggleNewsletterSignalsOnly()">Aktive Signale ('+activeSignalsTotal+')</button>';
   const staleBtn=document.body.dataset.role!=="viewer"?'<button class="button secondary" type="button" data-fh-click="archiveStaleNewsletters()">Ältere (&gt; 14 Tage) ausblenden</button>':'';
-  const toolbar='<section class="newsletter-toolbar" aria-label="Investment-Cockpit Filter"><label>Ansicht<select data-fh-change="setAnalysisView(this.value)"><option value="expense-structure">Ausgabenstruktur</option><option value="investment-newsletters" selected>Investment-Cockpit</option><option value="crypto-origin-tax">Krypto · Herkunft &amp; Steuerstatus</option></select></label><label>Quelle<select data-fh-change="setNewsletterSource(this.value)"><option value="all">Alle</option><option value="HKCM"'+(selection.source==="HKCM"?' selected':'')+'>HKCM</option><option value="Friedrich Report"'+(selection.source==="Friedrich Report"?' selected':'')+'>Friedrich Report</option></select></label><label>Status<select data-fh-change="setNewsletterState(this.value)"><option value="UNREVIEWED"'+(selection.state==="UNREVIEWED"?' selected':'')+'>Ungeprüft</option><option value="REVIEWED"'+(selection.state==="REVIEWED"?' selected':'')+'>Geprüft</option><option value="DISMISSED"'+(selection.state==="DISMISSED"?' selected':'')+'>Ausgeblendet</option><option value="all"'+(selection.state==="all"?' selected':'')+'>Alle</option></select></label><label>Suche<input type="search" value="'+esc(selection.search)+'" placeholder="Titel, Instrument, Thema" onsearch="setNewsletterFilters({search:this.value})" onblur="setNewsletterFilters({search:this.value})"></label>'+staleBtn+'</section>';
+  const toolbar='<section class="newsletter-toolbar" aria-label="Investment-Cockpit Filter"><label>Ansicht<select name="analysis-view" data-fh-change="setAnalysisView(this.value)"><option value="expense-structure">Ausgabenstruktur</option><option value="investment-newsletters" selected>Investment-Cockpit</option><option value="crypto-origin-tax">Krypto · Herkunft &amp; Steuerstatus</option></select></label><label>Quelle<select data-fh-change="setNewsletterSource(this.value)"><option value="all">Alle</option><option value="HKCM"'+(selection.source==="HKCM"?' selected':'')+'>HKCM</option><option value="Friedrich Report"'+(selection.source==="Friedrich Report"?' selected':'')+'>Friedrich Report</option></select></label><label>Status<select data-fh-change="setNewsletterState(this.value)"><option value="UNREVIEWED"'+(selection.state==="UNREVIEWED"?' selected':'')+'>Ungeprüft</option><option value="REVIEWED"'+(selection.state==="REVIEWED"?' selected':'')+'>Geprüft</option><option value="DISMISSED"'+(selection.state==="DISMISSED"?' selected':'')+'>Ausgeblendet</option><option value="all"'+(selection.state==="all"?' selected':'')+'>Alle</option></select></label><label>Suche<input id="newsletter-search-input" type="search" value="'+esc(selection.search)+'" placeholder="Titel, Instrument, Thema" data-fh-input="setNewsletterSearch(this.value)"></label><div class="newsletter-toolbar-actions">'+signalToggle+staleBtn+'</div></section>';
   const totalTheses=(data.items||[]).reduce((sum,item)=>sum+(item.theses||[]).length,0);
-  const meta='<div class="newsletter-meta"><strong>'+(data.items||[]).length+' Auswertungen</strong><span>'+totalTheses+' Thesen</span><span>Stand '+esc(formatDate(data.generatedAt,true))+'</span><span>[KI-AUSWERTUNG]</span></div>';
-  const totalGroups=groups.length;groups=groups.slice(0,20);
-  const rows=groups.map(group=>{const open=selection.open===group.key,thesis=group.thesis,price=group.price;const current=price?money(price.priceMinor,price.currency):'Nicht verfügbar';const target=thesis.targetZone||'Nicht genannt';const sources=[...group.sources].join(' · ');const evidence=group.evidence.slice(0,8).map(entry=>'<blockquote><strong>'+esc(newsletterSource(entry.item))+' · '+esc(formatDate(entry.item.receivedAt))+'</strong><span>'+esc(entry.item.subject)+'</span><p>'+esc(entry.text)+'</p></blockquote>').join('');const detail='<div class="newsletter-detail"><section><h3>Synthese <small>[KI-AUSWERTUNG]</small></h3><p>'+esc(group.latest.summary)+'</p><dl><div><dt>Aktueller Kurs</dt><dd>'+esc(current)+(price?' · '+esc(formatDate(price.capturedAt))+' · '+esc(price.source||'Ghostfolio'):'')+'</dd></div><div><dt>Zielkurs / Zielzone</dt><dd>'+esc(target)+'</dd></div><div><dt>Einstiegszone</dt><dd>'+esc(thesis.entryZone||'Nicht genannt')+'</dd></div><div><dt>Invalidierung</dt><dd>'+esc(thesis.invalidation||'Nicht genannt')+'</dd></div></dl></section><section><h3>Chancen und Risiken</h3><strong>Katalysatoren</strong><ul>'+[...new Set(group.catalysts)].slice(0,6).map(value=>'<li>'+esc(value)+'</li>').join('')+'</ul><strong>Unsicherheiten</strong><ul>'+[...new Set([...group.risks,...group.items.flatMap(item=>item.uncertainties||[])])].slice(0,8).map(value=>'<li>'+esc(value)+'</li>').join('')+'</ul></section><section><details><summary>Belege aus '+group.items.length+' Newslettern'+icons.chevron+'</summary>'+evidence+'</details></section><div class="newsletter-actions"><button class="button" type="button" data-fh-click="setNewsletterGroupState(&quot;'+esc(group.key)+'&quot;,&quot;REVIEWED&quot;)">Prüfen</button><button class="button secondary" type="button" data-fh-click="setNewsletterGroupState(&quot;'+esc(group.key)+'&quot;,&quot;DISMISSED&quot;)">Ausblenden</button></div></div>';return '<article class="newsletter-row'+(open?' is-open':'')+'"><button type="button" class="newsletter-row-toggle" aria-expanded="'+open+'" data-fh-click="toggleNewsletter(&quot;'+esc(group.key)+'&quot;)"><span><strong>'+esc(group.instrument)+'</strong><small>'+esc(group.ticker||group.assetClass)+'</small></span><span><small>Quelle</small>'+esc(sources)+'</span><span class="stance-'+String(thesis.stance).toLowerCase()+'"><small>Einschätzung</small>'+esc(newsletterStance(thesis.stance))+'</span><span><small>Aktueller Kurs</small>'+esc(current)+'</span><span><small>Zielkurs</small>'+esc(target)+'</span><span><small>Horizont</small>'+esc(thesis.horizon||'Nicht genannt')+'</span><span><small>Unterstützt von</small>'+group.items.length+' Newsletter</span><span><small>Status</small>'+esc(newsletterState(group.state))+'</span>'+icons.chevron+'</button>'+(open?detail:'')+'</article>'}).join('');
-  const remainder=totalGroups>groups.length?'<p class="newsletter-remainder">20 von '+totalGroups+' Thesengruppen sichtbar · Suche oder Filter nutzen, um weitere gezielt aufzurufen.</p>':'';
-  document.getElementById("dashboard").innerHTML=toolbar+meta+(rows?'<section class="newsletter-list" aria-label="Newsletter-Thesen">'+rows+'</section>'+remainder:expenseState("Keine Treffer","Für diese Filter liegen keine Investment-Thesen vor.","setNewsletterFilters({source:&quot;all&quot;,state:&quot;all&quot;,search:&quot;&quot;})","Alle anzeigen","warning"));document.getElementById("dashboard").setAttribute("aria-busy","false");
+  const meta='<div class="newsletter-meta"><strong>'+(data.items||[]).length+' Auswertungen</strong><span>'+totalTheses+' Thesen</span><span>'+activeSignalsTotal+' aktive Preiszonen-Signale</span><span>Stand '+esc(formatDate(data.generatedAt,true))+'</span><span>[KI-AUSWERTUNG]</span></div>';
+  const totalGroups=groups.length;groups=groups.slice(0,25);
+  const rows=groups.map(group=>{const open=selection.open===group.key,thesis=group.thesis,price=group.price;const current=price?money(price.priceMinor,price.currency):'Nicht verfügbar';const target=thesis.targetZone||'Nicht genannt';const sources=[...group.sources].join(' · ');const sigBadge=group.priceSignal?'<em class="signal-pill '+newsletterSignalClass(group.priceSignal)+'">'+esc(group.priceSignal.label)+'</em>':'';const staleTag=group.stale?'<em class="signal-pill signal-stale">&gt; 14 Tage</em>':'';const evidence=group.evidence.slice(0,8).map(entry=>'<blockquote><strong>'+esc(newsletterSource(entry.item))+' · '+esc(formatDate(entry.item.receivedAt))+'</strong><span>'+esc(entry.item.subject)+'</span><p>'+esc(entry.text)+'</p></blockquote>').join('');const detail='<div class="newsletter-detail"><section><h3>Synthese <small>[KI-AUSWERTUNG]</small></h3><p>'+esc(group.latest.summary)+'</p><dl><div><dt>Aktueller Kurs</dt><dd>'+esc(current)+(price?' · '+esc(formatDate(price.capturedAt))+' · '+esc(price.source||'Ghostfolio'):'')+'</dd></div><div><dt>Zielkurs / Zielzone</dt><dd>'+esc(target)+'</dd></div><div><dt>Einstiegszone</dt><dd>'+esc(thesis.entryZone||'Nicht genannt')+'</dd></div><div><dt>Invalidierung</dt><dd>'+esc(thesis.invalidation||'Nicht genannt')+'</dd></div></dl></section><section><h3>Chancen und Risiken</h3><strong>Katalysatoren</strong><ul>'+[...new Set(group.catalysts)].slice(0,6).map(value=>'<li>'+esc(value)+'</li>').join('')+'</ul><strong>Unsicherheiten</strong><ul>'+[...new Set([...group.risks,...group.items.flatMap(item=>item.uncertainties||[])])].slice(0,8).map(value=>'<li>'+esc(value)+'</li>').join('')+'</ul></section><section><details><summary>Belege aus '+group.items.length+' Newslettern'+icons.chevron+'</summary>'+evidence+'</details></section><div class="newsletter-actions"><button class="button" type="button" data-fh-click="setNewsletterGroupState(&quot;'+esc(group.key)+'&quot;,&quot;REVIEWED&quot;)">Prüfen</button><button class="button secondary" type="button" data-fh-click="setNewsletterGroupState(&quot;'+esc(group.key)+'&quot;,&quot;DISMISSED&quot;)">Ausblenden</button></div></div>';return '<article class="newsletter-row'+(open?' is-open':'')+(group.stale?' is-stale':'')+(group.priceSignal&&!group.stale?' has-signal':'')+'"><button type="button" class="newsletter-row-toggle" aria-expanded="'+open+'" data-fh-click="toggleNewsletter(&quot;'+esc(group.key)+'&quot;)"><span><strong>'+esc(group.instrument)+'</strong><small>'+esc(group.ticker||group.assetClass)+'</small>'+sigBadge+staleTag+'</span><span><small>Quelle</small>'+esc(sources)+'</span><span class="stance-'+String(thesis.stance).toLowerCase()+'"><small>Einschätzung</small>'+esc(newsletterStance(thesis.stance))+'</span><span><small>Aktueller Kurs</small>'+esc(current)+'</span><span><small>Zielkurs</small>'+esc(target)+'</span><span><small>Horizont</small>'+esc(thesis.horizon||'Nicht genannt')+'</span><span><small>Unterstützt von</small>'+group.items.length+' Newsletter</span><span><small>Status</small>'+esc(newsletterState(group.state))+'</span>'+icons.chevron+'</button>'+(open?detail:'')+'</article>'}).join('');
+  const remainder=totalGroups>groups.length?'<p class="newsletter-remainder">'+groups.length+' von '+totalGroups+' Thesengruppen sichtbar · Suche oder Filter nutzen, um weitere gezielt aufzurufen.</p>':'';
+  document.getElementById("dashboard").innerHTML=analysesTabsMarkup("investment-newsletters")+toolbar+meta+(rows?'<section class="newsletter-list" aria-label="Newsletter-Thesen">'+rows+'</section>'+remainder:expenseState("Keine Treffer","Für diese Filter liegen keine Investment-Thesen vor.","setNewsletterFilters({source:&quot;all&quot;,state:&quot;all&quot;,search:&quot;&quot;,signalsOnly:false})","Alle anzeigen","warning"));document.getElementById("dashboard").setAttribute("aria-busy","false");
 }
 function analysisYearOptions(years,selected,excluded){
   return years.map(year=>'<option value="'+year+'"'+(year===selected?' selected':'')+(year===excluded?' disabled':'')+'>'+year+'</option>').join("");
@@ -938,7 +1051,7 @@ function renderAnalyses(data){
   const changeTone=data.changePercent===null?'':data.changePercent<=0?' tone-ok':' tone-warning';
   const summary='<section class="analysis-summary" aria-label="Zusammenfassung Ausgabenstruktur"><div><span>Wirtschaftliche Ausgaben '+esc(data.period.label)+'</span><strong class="analysis-total">'+(data.state==="empty"?'–':moneyWhole(data.period.totalMinor))+'</strong><p class="analysis-basis">Gebucht, Zusatzwerte einbezogen, interne Überträge ausgeschlossen '+analysisEstimate(data.period.estimate)+'</p></div><div><span>Veränderung zu '+esc(data.comparison.label)+' '+analysisEstimate(data.comparison.estimate)+'</span><strong class="'+changeTone+'">'+change+'</strong></div><div><span>Nicht zuordenbar</span><strong>'+new Intl.NumberFormat("de-DE",{maximumFractionDigits:1}).format(data.unknownPercent)+' %</strong><p class="analysis-basis">'+moneyWhole(data.unknownMinor)+'</p></div></section>';
   if(data.state==="empty"){
-    document.getElementById("dashboard").innerHTML=toolbar+summary+'<div style="margin-top:12px">'+expenseState("Keine Ausgaben","Für den gewählten Zeitraum liegen keine auswertbaren Ausgaben vor.","document.getElementById(&quot;analysis-period&quot;).focus()","Zeitraum wechseln","warning")+'</div>';
+    document.getElementById("dashboard").innerHTML=analysesTabsMarkup("expense-structure")+toolbar+summary+'<div style="margin-top:12px">'+expenseState("Keine Ausgaben","Für den gewählten Zeitraum liegen keine auswertbaren Ausgaben vor.","document.getElementById(&quot;analysis-period&quot;).focus()","Zeitraum wechseln","warning")+'</div>';
     document.getElementById("dashboard").setAttribute("aria-busy","false");return;
   }
   const rankedCategories=[...data.categories].sort((left,right)=>Math.abs(right.periodMinor-right.comparisonMinor)-Math.abs(left.periodMinor-left.comparisonMinor));
@@ -963,7 +1076,7 @@ function renderAnalyses(data){
   }).join("");
   const positionPanel='<section class="analysis-panel analysis-positions" aria-labelledby="analysis-positions-title"><div class="analysis-panel-head"><div><h2 id="analysis-positions-title">Größte Positionen</h2><p>Die zwölf größten Positionen im gewählten Zeitraum · Zeile öffnen für Monatswerte</p></div></div><table class="analysis-position-table"><thead><tr><th>Position</th><th>Kategorie</th><th>Klasse</th><th>Betrag</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>'+desktopRows+'</tbody></table><div class="analysis-mobile-positions">'+mobileRows+'</div></section>';
   const warnings=data.warnings.map(warning=>'<div class="analysis-warning" role="status">'+icons.warning+'<span>'+esc(warning)+'</span></div>').join("");
-  document.getElementById("dashboard").innerHTML=toolbar+summary+'<div class="analysis-grid">'+categories+classes+'</div>'+positionPanel+warnings;
+  document.getElementById("dashboard").innerHTML=analysesTabsMarkup("expense-structure")+toolbar+summary+'<div class="analysis-grid">'+categories+classes+'</div>'+positionPanel+warnings;
   document.getElementById("dashboard").setAttribute("aria-busy","false");
 }
 
@@ -992,7 +1105,7 @@ function renderCryptoAnalysis(data){
   const evidenceRows=data.evidence.map(item=>'<div class="crypto-evidence-item"><span>'+esc(confidenceLabel(item.confidence))+'</span><strong>'+esc(item.label)+'</strong><p>'+esc(item.detail)+'</p></div>').join("");
   const evidence='<section class="analysis-panel crypto-tax" aria-labelledby="crypto-evidence-title"><div class="analysis-panel-head"><div><h2 id="crypto-evidence-title">Datenbasis &amp; Belegstatus</h2><p>Öffentliche Blockchain-Daten und lokale Exporte, ohne Wallet-Adressen im Browser</p></div></div><div class="crypto-evidence">'+evidenceRows+'</div></section>';
   const warnings=data.warnings.map(warning=>'<div class="analysis-warning" role="status">'+icons.warning+'<span>'+esc(warning)+'</span></div>').join("");
-  document.getElementById("dashboard").innerHTML=toolbar+summary+'<div class="crypto-layout">'+investment+holdings+'</div>'+tax+evidence+warnings;
+  document.getElementById("dashboard").innerHTML=analysesTabsMarkup("crypto-origin-tax")+toolbar+summary+'<div class="crypto-layout">'+investment+holdings+'</div>'+tax+evidence+warnings;
   document.getElementById("dashboard").setAttribute("aria-busy","false");
 }
 
@@ -1126,7 +1239,15 @@ function decisionChart(data){
   const scenarioPath=decisionPath(data.series,"scenarioMinor",maxValue);
   const top=moneyWhole(maxValue);const middle=moneyWhole(Math.round(maxValue/2));
   const label="20-Jahres-Projektion [SCHÄTZUNG]. Aktueller Trend nach 20 Jahren "+moneyWhole(data.series.at(-1).baselineMinor)+", Szenario "+moneyWhole(data.series.at(-1).scenarioMinor)+".";
-  return '<figure class="decision-chart"><div class="decision-legend" aria-hidden="true"><span><i class="baseline"></i>Aktueller Trend</span><span><i class="scenario"></i>Szenario</span></div><svg viewBox="0 0 800 286" role="img" aria-label="'+esc(label)+'"><g class="decision-grid"><path d="M58 24H762M58 133H762M58 242H762"/><path d="M58 24V242M234 24V242M410 24V242M586 24V242M762 24V242"/></g><g class="decision-axis"><text x="50" y="28" text-anchor="end">'+esc(top)+'</text><text x="50" y="137" text-anchor="end">'+esc(middle)+'</text><text x="50" y="246" text-anchor="end">0 €</text><text x="58" y="270" text-anchor="middle">Heute</text><text x="234" y="270" text-anchor="middle">5 J.</text><text x="410" y="270" text-anchor="middle">10 J.</text><text x="586" y="270" text-anchor="middle">15 J.</text><text x="762" y="270" text-anchor="middle">20 J.</text></g><path class="decision-line baseline" d="'+baselinePath+'"/><path class="decision-line scenario" d="'+scenarioPath+'"/></svg><figcaption>'+esc(label)+'</figcaption></figure>';
+  const hitWidth=Math.max(14,704/Math.max(1,data.series.length));
+  const hitTargets=data.series.map(point=>{
+    const px=58+point.year/20*704;
+    const py=24+(1-Math.max(0,point.scenarioMinor)/maxValue)*218;
+    const delta=point.scenarioMinor-point.baselineMinor;
+    const tip=(point.year===0?'Heute':'In '+point.year+' J.')+' · Trend '+moneyWhole(point.baselineMinor)+' · Szenario '+moneyWhole(point.scenarioMinor)+' ('+signedMoneyWhole(delta)+')';
+    return '<rect class="chart-hit" x="'+(px-hitWidth/2).toFixed(1)+'" y="20" width="'+hitWidth.toFixed(1)+'" height="226" data-tip="'+esc(tip)+'" data-cx="'+px.toFixed(1)+'" data-cy="'+py.toFixed(1)+'"/>';
+  }).join("");
+  return '<figure class="decision-chart interactive-chart"><div class="decision-legend" aria-hidden="true"><span><i class="baseline"></i>Aktueller Trend</span><span><i class="scenario"></i>Szenario</span></div><div class="chart-tooltip" aria-live="polite" hidden></div><svg viewBox="0 0 800 286" role="img" aria-label="'+esc(label)+'"><g class="decision-grid"><path d="M58 24H762M58 133H762M58 242H762"/><path d="M58 24V242M234 24V242M410 24V242M586 24V242M762 24V242"/></g><g class="decision-axis"><text x="50" y="28" text-anchor="end">'+esc(top)+'</text><text x="50" y="137" text-anchor="end">'+esc(middle)+'</text><text x="50" y="246" text-anchor="end">0 €</text><text x="58" y="270" text-anchor="middle">Heute</text><text x="234" y="270" text-anchor="middle">5 J.</text><text x="410" y="270" text-anchor="middle">10 J.</text><text x="586" y="270" text-anchor="middle">15 J.</text><text x="762" y="270" text-anchor="middle">20 J.</text></g><path class="decision-line baseline" d="'+baselinePath+'"/><path class="decision-line scenario" d="'+scenarioPath+'"/><line class="chart-crosshair" x1="0" y1="24" x2="0" y2="242" hidden/><circle class="chart-dot" cx="0" cy="0" r="4.5" hidden/>'+hitTargets+'</svg><figcaption>'+esc(label)+'</figcaption></figure>';
 }
 function fireExit(age){return age===null?'Nicht vor 67':'Mit '+age}
 function fireCapitalGoal(goal){
@@ -1224,14 +1345,39 @@ function renderFireTracking(fire){
 function reviewCategoryOptions(categories, selected){
   return '<option value="">Kategorie wählen</option>'+categories.map(category=>'<option value="'+esc(category.key)+'"'+(category.key===selected?' selected':'')+'>'+esc(category.group)+' · '+esc(category.name)+'</option>').join("");
 }
+function setReviewFilter(kind){
+  reviewFilter=["all","high","paypal","amazon","none"].includes(kind)?kind:"all";
+  if(currentReviewData)renderReview(currentReviewData);
+}
+function setReviewSearch(value){
+  reviewSearch=String(value||"").slice(0,80);
+  if(currentReviewData){
+    renderReview(currentReviewData);
+    const input=document.getElementById("review-search-input");
+    if(input){input.focus();input.setSelectionRange(input.value.length,input.value.length);}
+  }
+}
+function reviewMatchesFilter(line){
+  if(reviewFilter==="high"&&!(line.suggestion&&line.suggestion.confidence==="high"))return false;
+  if(reviewFilter==="paypal"&&!line.suggestedPayee&&!/paypal/i.test((line.displayMerchant||line.merchant)+" "+(line.notes||"")))return false;
+  if(reviewFilter==="amazon"&&!/amazon|amzn/i.test((line.displayMerchant||line.merchant)+" "+(line.notes||"")))return false;
+  if(reviewFilter==="none"&&Boolean(line.suggestion))return false;
+  if(reviewSearch.trim()){
+    const q=reviewSearch.trim().toLocaleLowerCase("de-DE");
+    const hay=[line.suggestedPayee||"",line.merchant||"",line.displayMerchant||"",line.notes||"",line.accountLabel||"",line.date||"",line.suggestion?.categoryLabel||""].join(" ").toLocaleLowerCase("de-DE");
+    if(!hay.includes(q))return false;
+  }
+  return true;
+}
 async function saveReviewTransaction(lineId){
   const categoryKey=document.getElementById("review-category-"+lineId)?.value||"";
   const aliasTo=(document.getElementById("review-alias-"+lineId)?.value||"").trim();
   const button=document.getElementById("review-save-"+lineId);
+  const savedScrollY=window.scrollY;
   try{
     if(button)button.disabled=true;msg("Buchung wird in Actual gespeichert …");
     const data=await call("/api/dashboard/review/transaction",{method:"PUT",body:JSON.stringify({lineId,categoryKey:categoryKey||undefined,aliasTo:aliasTo||undefined,payeeName:aliasTo||undefined})});
-    renderReview(data);msg("In Actual gespeichert.");
+    renderReview(data);requestAnimationFrame(()=>window.scrollTo(0,savedScrollY));msg("In Actual gespeichert.");
   }catch(error){msg(error.message,true);if(button)button.disabled=false}
 }
 async function applyReviewBatchSuggestions(){
@@ -1278,17 +1424,31 @@ function renderReview(data){
     const hint=hintParts.length?'<small class="review-suggestion-hint">'+esc(hintParts.join(' · '))+'</small>':'';
     return '<article class="review-booking"><div><strong>'+esc(line.suggestedPayee||line.merchant)+'</strong><span>'+esc(formatDate(line.date))+' · '+esc(line.accountLabel)+(line.notes?' · '+esc(line.notes):'')+'</span>'+hint+'</div><strong>'+(income?'+':'')+money(line.amountMinor)+'</strong><label>Actual-Kategorie<select id="review-category-'+fieldId+'" autocomplete="off">'+reviewCategoryOptions(cats,selectedCategory)+'</select></label><label>Händler bündeln als<input id="review-alias-'+fieldId+'" value="'+esc(aliasValue)+'" maxlength="80"></label><button class="button" id="review-save-'+fieldId+'" type="button" data-fh-click="saveReviewTransaction(&quot;'+esc(line.id)+'&quot;)">In Actual speichern</button></article>';
   };
+  const allUncat=data.uncategorized||[];
+  const paypalCount=allUncat.filter(line=>Boolean(line.suggestedPayee)||/paypal/i.test((line.displayMerchant||line.merchant)+" "+(line.notes||""))).length;
+  const amazonCount=allUncat.filter(line=>/amazon|amzn/i.test((line.displayMerchant||line.merchant)+" "+(line.notes||""))).length;
+  const noSuggCount=allUncat.filter(line=>!line.suggestion).length;
+  const filterPills=[
+    ["all","Alle ("+allUncat.length+")"],
+    ["high","Sichere Vorschläge ("+highSuggestedCount+")"],
+    ["paypal","PayPal ("+paypalCount+")"],
+    ["amazon","Amazon ("+amazonCount+")"],
+    ["none","Ohne Vorschlag ("+noSuggCount+")"]
+  ].map(([key,label])=>'<button type="button" class="filter-pill'+(reviewFilter===key?' is-active':'')+'" aria-pressed="'+String(reviewFilter===key)+'" data-fh-click="setReviewFilter(&quot;'+key+'&quot;)">'+label+'</button>').join("");
+  const reviewFilterBar=allUncat.length>0?'<section class="review-filter-bar" aria-label="Offene Buchungen filtern"><div class="filter-pills">'+filterPills+'</div><input id="review-search-input" type="search" value="'+esc(reviewSearch)+'" placeholder="Händler, Verwendungszweck oder Datum filtern …" data-fh-input="setReviewSearch(this.value)"></section>':'';
   const currentMonth=data.window?.currentMonth||"";
-  const partition=(rows,current)=>(rows||[]).filter(line=>String(line.date||"").startsWith(currentMonth)===current);
+  const partition=(rows,current)=>(rows||[]).filter(reviewMatchesFilter).filter(line=>String(line.date||"").startsWith(currentMonth)===current);
   const periodRows=(rows,income,current)=>{
     const matching=partition(rows,current);
     const label=current?'Laufender Monat · '+analysisMonthLabel(currentMonth):'Abgeschlossene Monate · '+months+' Monate';
     const note=current?'Bis '+formatDate(data.window?.currentEndDate||data.generatedAt)+' · unvollständig':esc(data.window?.startDate||'')+'–'+esc(data.window?.endDate||'');
-    return '<section class="review-period-group" aria-label="'+esc(label)+'"><div class="review-period-head"><div><strong>'+esc(label)+'</strong><small>'+note+'</small></div><b>'+matching.length+'</b></div><div class="review-booking-list">'+(matching.map(line=>bookingRow(line,income)).join("")||'<div class="empty">Keine offenen Buchungen.</div>')+'</div></section>';
+    return '<section class="review-period-group" aria-label="'+esc(label)+'"><div class="review-period-head"><div><strong>'+esc(label)+'</strong><small>'+note+'</small></div><b>'+matching.length+'</b></div><div class="review-booking-list">'+(matching.map(line=>bookingRow(line,income)).join("")||'<div class="empty">Keine offenen Buchungen für diesen Filter.</div>')+'</div></section>';
   };
+  const filteredExpenseCount=(data.uncategorizedExpenses||data.uncategorized||[]).filter(reviewMatchesFilter).length;
+  const filteredIncomeCount=(data.uncategorizedIncome||[]).filter(reviewMatchesFilter).length;
   const expenseRows=periodRows(data.uncategorizedExpenses||data.uncategorized||[],false,true)+periodRows(data.uncategorizedExpenses||data.uncategorized||[],false,false);
   const incomeRows=periodRows(data.uncategorizedIncome||[],true,true)+periodRows(data.uncategorizedIncome||[],true,false);
-  const bookings='<details class="work-section"'+((data.counts.uncategorizedExpenses??data.counts.uncategorized)>0?' open':'')+'><summary><span><strong>Ausgaben ohne Kategorie</strong><small>Schreibt nach Actual; Händleralias gilt zusätzlich in FinanceSync.</small></span><b>'+(data.counts.uncategorizedExpenses??data.counts.uncategorized)+'</b>'+icons.chevron+'</summary><div class="work-section-body review-booking-list">'+expenseRows+'</div></details><details class="work-section"'+((data.counts.uncategorizedIncome??0)>0?' open':'')+'><summary><span><strong>Einnahmen ohne Kategorie</strong><small>Gehalt, Kindergeld, Erstattungen und andere Zuflüsse.</small></span><b>'+(data.counts.uncategorizedIncome??0)+'</b>'+icons.chevron+'</summary><div class="work-section-body review-booking-list">'+incomeRows+'</div></details>';
+  const bookings=reviewFilterBar+'<details class="work-section"'+(filteredExpenseCount>0?' open':'')+'><summary><span><strong>Ausgaben ohne Kategorie</strong><small>Schreibt nach Actual; Händleralias gilt zusätzlich in FinanceSync.</small></span><b>'+filteredExpenseCount+'</b>'+icons.chevron+'</summary><div class="work-section-body review-booking-list">'+expenseRows+'</div></details><details class="work-section"'+(filteredIncomeCount>0?' open':'')+'><summary><span><strong>Einnahmen ohne Kategorie</strong><small>Gehalt, Kindergeld, Erstattungen und andere Zuflüsse.</small></span><b>'+filteredIncomeCount+'</b>'+icons.chevron+'</summary><div class="work-section-body review-booking-list">'+incomeRows+'</div></details>';
   const recurringItems=(data.recurring?.candidates||[]).map(item=>'<article class="review-candidate"><div><strong>'+esc(item.label)+'</strong><span>'+esc(item.rhythm.label)+' · typisch '+money(item.amount.typicalMinor)+' · '+esc(item.statusLabel)+'</span></div><label>Einordnung<select id="recurring-decision-review-'+esc(item.key)+'" autocomplete="off">'+recurringDecisionOptions(item.decision?.value||"")+'</select></label><button class="button secondary" type="button" data-fh-click="saveRecurringDecision(&quot;'+esc(item.key)+'&quot;,&quot;review&quot;)">Speichern</button></article>').join("")||'<div class="empty">Keine offenen regelmäßigen Kandidaten.</div>';
   const recurring='<details class="work-section"><summary><span><strong>Regelmäßige Ausgaben</strong><small>Keine Summenbildung vor Bestätigung.</small></span><b>'+esc(String(data.recurring?.summary?.possible??0))+'</b>'+icons.chevron+'</summary><div class="work-section-body review-candidate-list">'+recurringItems+'</div></details>';
   const actionItems=(data.optimizations?.items||[]).slice(0,20).map(item=>{
@@ -1299,6 +1459,8 @@ function renderReview(data){
   const management='<details class="management review-management"><summary>Prüfen verwalten</summary><div class="management-body">'+windowBar+closeBar+taxonomy+rulesBox+'</div></details>';
   document.getElementById("dashboard").innerHTML=window.FinanceMonthCheck.tabs(false)+summary+batchBar+bookings+recurring+actions+management;
   document.getElementById("dashboard").setAttribute("aria-busy","false");
+  latestBadges={...(latestBadges||{}),reviewUncategorized:data.counts.uncategorized,reviewSuggestedHigh:highSuggestedCount};
+  applyNavBadges(latestBadges);
 }
 function fillNamedScenarios(selected){const select=document.getElementById("named-scenario");if(!select||!window.namedScenarios)return;select.innerHTML='<option value="">Aktuelles Labor</option>'+window.namedScenarios.map(item=>'<option value="'+esc(item.id)+'"'+(item.id===selected?' selected':'')+'>'+esc(item.name)+'</option>').join("");}
 async function refreshNamedScenarios(selected){const data=await call("/api/dashboard/scenarios");window.namedScenarios=data.scenarios||[];fillNamedScenarios(selected);['compare-left','compare-right'].forEach(id=>{const el=document.getElementById(id);if(!el||!window.namedScenarios)return;el.innerHTML=(window.namedScenarios||[]).map(item=>'<option value="'+esc(item.id)+'">'+esc(item.name)+'</option>').join('');});}
@@ -1411,7 +1573,7 @@ function pensionFieldRow(field){
   const codes=field.validatorCodes||[];const warningId='pension-field-warning-'+field.key;const warning=codes.length?'<div class="pension-field-warning" id="'+esc(warningId)+'" role="alert">'+icons.warning+'<span>'+codes.map(code=>esc(pensionValidationLabels[code]||"Bitte Wert prüfen")).join(" · ")+'</span></div>':'';
   const type=field.unit==="date"?'date':'text';const inputmode=field.unit==="date"?'':' inputmode="decimal"';const step=field.unit==="points"?'0.0001':'0.01';
   const missing=!field.value;const describedBy=codes.length?' aria-describedby="'+esc(warningId)+'"':'';
-  return '<div class="pension-field '+(codes.length?'needs-review':'verified')+'"><div class="pension-field-heading"><label for="pension-field-'+esc(field.key)+'">'+esc(field.label)+'</label><span class="confidence '+esc(field.confidenceLabel)+'">'+(field.confidenceLabel==="hoch"?icons.check:icons.warning)+esc(field.confidenceLabel)+'</span></div><div class="pension-field-control"><input id="pension-field-'+esc(field.key)+'" name="'+esc(field.key)+'" type="'+type+'"'+inputmode+' step="'+step+'" autocomplete="off" value="'+esc(pensionDisplayValue(field))+'" placeholder="'+(missing?'Bitte eintragen':'')+'"'+(codes.length?' aria-invalid="true"':'')+describedBy+' onblur="updatePensionField(&quot;'+esc(field.key)+'&quot;,this.value)"><span class="pension-unit">'+(field.unit==="points"?"Punkte":field.unit==="date"?"":field.unit==="EUR_POINT"?"€ / Punkt":"€ / Monat")+'</span><span class="pension-source">'+(field.page?'Seite '+field.page:'Nicht erkannt')+'</span></div>'+warning+'</div>';
+  return '<div class="pension-field '+(codes.length?'needs-review':'verified')+'"><div class="pension-field-heading"><label for="pension-field-'+esc(field.key)+'">'+esc(field.label)+'</label><span class="confidence '+esc(field.confidenceLabel)+'">'+(field.confidenceLabel==="hoch"?icons.check:icons.warning)+esc(field.confidenceLabel)+'</span></div><div class="pension-field-control"><input id="pension-field-'+esc(field.key)+'" name="'+esc(field.key)+'" type="'+type+'"'+inputmode+' step="'+step+'" autocomplete="off" value="'+esc(pensionDisplayValue(field))+'" placeholder="'+(missing?'Bitte eintragen':'')+'"'+(codes.length?' aria-invalid="true"':'')+describedBy+' data-fh-blur="updatePensionField(&quot;'+esc(field.key)+'&quot;,this.value)"><span class="pension-unit">'+(field.unit==="points"?"Punkte":field.unit==="date"?"":field.unit==="EUR_POINT"?"€ / Punkt":"€ / Monat")+'</span><span class="pension-source">'+(field.page?'Seite '+field.page:'Nicht erkannt')+'</span></div>'+warning+'</div>';
 }
 function pensionImpactMarkup(impact){
   if(!impact)return '<section class="pension-impact pending" aria-labelledby="pension-impact-title"><h2 id="pension-impact-title">Auswirkung auf FIRE <span>[SCHÄTZUNG]</span></h2><p>Prüfe zuerst alle markierten Werte. Danach wird die Alt-neu-Auswirkung ohne Speicherung berechnet.</p></section>';
