@@ -603,6 +603,31 @@ export class FinanceDatabase {
     return updated;
   }
 
+  dismissStaleNewsletterAnalyses(olderThanIso: string): number {
+    const rows = this.db.prepare(`
+      SELECT message_id, payload_json FROM newsletter_analyses
+      WHERE state = 'UNREVIEWED' AND received_at < ?
+    `).all(olderThanIso) as Array<{ message_id: string; payload_json: string }>;
+    if (rows.length === 0) return 0;
+    const stmt = this.db.prepare("UPDATE newsletter_analyses SET state = 'DISMISSED', payload_json = ? WHERE message_id = ?");
+    for (const row of rows) {
+      const parsed = JSON.parse(row.payload_json) as NewsletterAnalysis;
+      stmt.run(JSON.stringify({ ...parsed, state: "DISMISSED" }), row.message_id);
+    }
+    return rows.length;
+  }
+
+  hasDepotSettlementBookingSince(sinceIso: string | null | undefined): boolean {
+    const cutoffDate = sinceIso ? String(sinceIso).slice(0, 10) : "1970-01-01";
+    const rows = this.db.prepare(`
+      SELECT payee, memo FROM transactions
+      WHERE booked_at >= ?
+      ORDER BY booked_at DESC LIMIT 500
+    `).all(cutoffDate) as Array<{ payee: string | null; memo: string | null }>;
+    const pattern = /\b(?:wertpapier|wp-?abrechnung|wp-?kauf|wp-?verkauf|sparplan|depot|dividende|ausschuettung|ausschüttung|etf|fonds)\b/i;
+    return rows.some((row) => pattern.test(`${row.payee ?? ""} ${row.memo ?? ""}`));
+  }
+
   assetAccountSources(): Map<string, string> {
     const rows = this.db.prepare(`
       SELECT account_id, min(source_id) AS source_id

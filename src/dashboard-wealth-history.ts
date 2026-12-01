@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { readSecret } from "./config.js";
+import { withActualReadSession } from "./actual-session.js";
 import type { AppConfig } from "./types.js";
 import { physicalAssetsTotalMinor } from "./physical-assets.js";
 
@@ -116,14 +114,14 @@ export async function readDashboardWealthHistory(
     fetcher: options.fetcher,
     accessToken: options.ghostfolioAccessToken
   });
-  const dataDir = mkdtempSync(join(tmpdir(), "finance-wealth-history-"));
-  const actual = await (options.loadActual ?? (async () =>
-    await import("@actual-app/api") as unknown as ActualHistoryApi))();
-  let initialized = false;
-  try {
-    await actual.init({ dataDir, serverURL: config.actual.serverUrl, password });
-    initialized = true;
-    await actual.downloadBudget(config.actual.budgetId);
+  return await withActualReadSession<ActualHistoryApi, DashboardWealthHistory>({
+    serverURL: config.actual.serverUrl,
+    budgetId: config.actual.budgetId,
+    password,
+    dataDir: config.actual.dataDir,
+    tempPrefix: "finance-wealth-history-",
+    loadApi: options.loadActual
+  }, async (actual) => {
     const allAccounts = await actual.getAccounts();
     const accounts = allAccounts.filter((account) => !account.offbudget
       && (!options.cashAccountIds || options.cashAccountIds.includes(account.id)));
@@ -165,8 +163,5 @@ export async function readDashboardWealthHistory(
         note: "Vor dem vollständigen Quellenstand zeigt die Linie das nachweisbare Mindestvermögen und ist als unvollständig markiert."
       }
     };
-  } finally {
-    if (initialized) await actual.shutdown().catch(() => undefined);
-    rmSync(dataDir, { recursive: true, force: true });
-  }
+  });
 }

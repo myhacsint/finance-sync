@@ -10,6 +10,7 @@ import type {
 import type { FinanceDatabase } from "./database.js";
 import { join } from "node:path";
 import { paths, readSecret } from "./config.js";
+import { closeActualReadSession, markActualReadSessionDirty } from "./actual-session.js";
 import { archiveRaw } from "./archive.js";
 import { snapshotSqlite } from "./backup.js";
 import { fetchSolana } from "./connectors/solana.js";
@@ -109,6 +110,7 @@ import {
   buildDashboardReview,
   resolveReviewCategory,
   updateActualReviewTransaction,
+  updateActualReviewTransactionsBatch,
   type DashboardReview
 } from "./dashboard-review.js";
 import { resolveFireAssumptions, type FireAssumptions } from "./fire-assumptions.js";
@@ -226,6 +228,13 @@ export class FinanceService {
     return updated;
   }
 
+  archiveStaleNewsletters(maxAgeDays = 14): { dismissed: number; cutoff: string } {
+    const safeDays = Math.max(1, Math.min(365, Math.trunc(maxAgeDays)));
+    const cutoff = new Date(Date.now() - safeDays * 86_400_000).toISOString();
+    const dismissed = this.db.dismissStaleNewsletterAnalyses(cutoff);
+    return { dismissed, cutoff };
+  }
+
   private async withActual<T>(operation: () => Promise<T>): Promise<T> {
     let release!: () => void;
     const previous = this.actualTail;
@@ -238,6 +247,17 @@ export class FinanceService {
     } finally {
       release();
     }
+  }
+
+  private async withActualExclusive<T>(operation: () => Promise<T>): Promise<T> {
+    return this.withActual(async () => {
+      await closeActualReadSession();
+      try {
+        return await operation();
+      } finally {
+        markActualReadSessionDirty();
+      }
+    });
   }
 
   private async withReconcile<T>(operation: () => Promise<T>): Promise<T> {
@@ -898,7 +918,7 @@ export class FinanceService {
     const password=readSecret('actual-password');if(!password)throw new FinanceServiceError('Actual-Zugang fehlt',503);
     const cached=!force?this.paymentPathCache.get('paths','actual'):undefined;if(cached)return cached;
     if(this.paymentPathLoading)return this.paymentPathLoading;
-    this.paymentPathLoading=this.withActual(()=>readPaymentPaths({serverURL:this.config.actual!.serverUrl,budgetId:this.config.actual!.budgetId,password,loadApi:async()=>await import('@actual-app/api') as never}));
+    this.paymentPathLoading=this.withActual(()=>readPaymentPaths({serverURL:this.config.actual!.serverUrl,budgetId:this.config.actual!.budgetId,password,dataDir:this.config.actual!.dataDir}));
     try{const value=await this.paymentPathLoading;this.paymentPathCache.set('paths','actual',value);return value;}
     catch{throw new FinanceServiceError('Zahlungswege konnten nicht gelesen werden. Bitte später erneut versuchen.',503);}
     finally{this.paymentPathLoading=undefined;}
@@ -1025,7 +1045,7 @@ export class FinanceService {
     const password = readSecret("actual-password");
     if (!password) throw new FinanceServiceError("Actual-Zugang ist nicht verfügbar", 503);
     const payeeName = payload.payeeName?.trim() || payload.aliasTo?.trim() || "";
-    await this.withActual(() => updateActualReviewTransaction({
+    await this.withActualExclusive(() => updateActualReviewTransaction({
       lineId: payload.lineId,
       categoryId: category?.id,
       payeeName,
@@ -1041,6 +1061,76 @@ export class FinanceService {
     }
     this.invalidateReviewCaches();
     return this.getDashboardReview(true);
+  }
+
+  async applyReviewTransactionsBatch(payload: {
+    items: Array<{
+      lineId: string;
+      categoryKey?: string;
+      payeeName?: string;
+      aliasTo?: string;
+    }>;
+  }): Promise<DashboardReview & {
+    recurring: DashboardRecurringExpenses;
+    optimizations: DashboardRecurringExpenseOptimizations;
+    aliases: Array<{ fromKey: string; toLabel: string }>;
+    batchApplied: number;
+  }> {
+    if (!this.config.actual?.enabled) throw new FinanceServiceError("Actual ist deaktiviert", 400);
+    if (!Array.isArray(payload.items) || payload.items.length === 0) {
+      throw new FinanceServiceError("Keine Buchungen für Sammelübernahme angegeben", 400);
+    }
+    if (payload.items.length > 200) {
+      throw new FinanceServiceError("Maximal 200 Buchungen pro Sammelübernahme", 400);
+    }
+    const review = await this.getDashboardReview(false);
+    const allLines = new Map(
+      [...this.reviewCache.values()].flatMap((entry) => entry.value.lines).map((item) => [item.id, item])
+    );
+    for (const item of review.uncategorized) allLines.set(item.id, item);
+    const catalog = [...this.reviewCache.values()].flatMap((entry) => entry.value.catalog);
+    const prepared: Array<{ lineId: string; categoryId?: string; payeeName?: string; line: typeof review.uncategorized[number]; aliasTo?: string }> = [];
+    for (const entry of payload.items) {
+      const lineId = String(entry.lineId ?? "").trim();
+      const line = allLines.get(lineId);
+      if (!line) continue;
+      let category: { id: string } | undefined;
+      try {
+        category = resolveReviewCategory(catalog, entry.categoryKey);
+      } catch {
+        throw new FinanceServiceError("Kategorie nicht gefunden", 400);
+      }
+      const payeeName = entry.payeeName?.trim() || entry.aliasTo?.trim() || "";
+      if (!category && !payeeName) continue;
+      prepared.push({
+        lineId,
+        categoryId: category?.id,
+        payeeName: payeeName || undefined,
+        line,
+        aliasTo: entry.aliasTo?.trim() || undefined
+      });
+    }
+    if (prepared.length === 0) {
+      throw new FinanceServiceError("Keine passenden offenen Buchungen gefunden. Bitte Prüfen neu laden.", 404);
+    }
+    const password = readSecret("actual-password");
+    if (!password) throw new FinanceServiceError("Actual-Zugang ist nicht verfügbar", 503);
+    const result = await this.withActualExclusive(() => updateActualReviewTransactionsBatch({
+      items: prepared.map(({ lineId, categoryId, payeeName }) => ({ lineId, categoryId, payeeName })),
+      serverURL: this.config.actual!.serverUrl,
+      budgetId: this.config.actual!.budgetId,
+      password,
+      loadApi: async () => await import("@actual-app/api") as never
+    }));
+    for (const item of prepared) {
+      if (item.aliasTo && item.aliasTo !== item.line.merchant) {
+        const alias = item.aliasTo.slice(0, 80);
+        this.db.setMerchantAlias(item.line.merchantKey, alias);
+      }
+    }
+    this.invalidateReviewCaches();
+    const fresh = await this.getDashboardReview(true);
+    return { ...fresh, batchApplied: result.updated };
   }
 
   async applyMerchantAlias(fromKey: string, toLabel: string): Promise<{ fromKey: string; toLabel: string }> {
@@ -1195,7 +1285,7 @@ export class FinanceService {
     const password = readSecret("actual-password");
     if (!password) throw new FinanceServiceError("Actual-Zugang ist nicht verfügbar", 503);
     try {
-      return await this.withActual(() => previewMilesMoreWithActual({
+      return await this.withActualExclusive(() => previewMilesMoreWithActual({
         text,
         statementDate,
         serverURL: this.config.actual!.serverUrl,
@@ -1213,7 +1303,7 @@ export class FinanceService {
     const password = readSecret("actual-password");
     if (!password) throw new FinanceServiceError("Actual-Zugang ist nicht verfügbar", 503);
     try {
-      const result = await this.withActual(() => importMilesMoreStatement({
+      const result = await this.withActualExclusive(() => importMilesMoreStatement({
         text,
         statementDate,
         settlementKey,
@@ -1241,7 +1331,7 @@ export class FinanceService {
       return result;
     });
     if (this.config.actual?.enabled) {
-      counts.actual = await journal.stage("actual", () => this.withActual(() =>
+      counts.actual = await journal.stage("actual", () => this.withActualExclusive(() =>
         pushToActual(this.config.actual!, bundle.transactions ?? [])
       ));
     }
@@ -1373,7 +1463,7 @@ export class FinanceService {
           this.config.actual!.accountMap[pair.left.accountId]
           && this.config.actual!.accountMap[pair.right.accountId]
         );
-        actual = await this.withActual(() =>
+        actual = await this.withActualExclusive(() =>
           linkActualTransfers(this.config.actual!, actualPairs)
         );
       }
@@ -1613,14 +1703,13 @@ export class FinanceService {
 
   startScheduler(): NodeJS.Timeout {
     const tick = async () => {
+      const now = new Date();
       const statusById = new Map(
         this.db.listSources().map((row) => [String(row.id), row])
       );
       for (const source of this.config.sources) {
         if (!source.enabled || this.running.has(source.id)) continue;
-        const last = statusById.get(source.id)?.last_attempt_at;
-        const hours = source.scheduleHours ?? (source.kind === "solana" ? 6 : 24);
-        if (!last || Date.now() - new Date(String(last)).getTime() >= hours * 3_600_000) {
+        if (shouldScheduleSourceSync(source, statusById.get(source.id), this.db, now, this.config.timezone)) {
           void this.sync(source.id);
         }
       }
@@ -1702,6 +1791,50 @@ const DKB_APPROVAL_MAX_AGE_MS = 15 * 60_000;
 // polled every few seconds; 15 s polls are accepted. Faster UI polls are
 // answered locally without touching the bank.
 const DKB_MIN_POLL_INTERVAL_MS = 15_000;
+
+export function shouldScheduleSourceSync(
+  source: SourceConfig,
+  row: { last_attempt_at?: unknown; last_success_at?: unknown } | undefined,
+  db: Pick<FinanceDatabase, "hasDepotSettlementBookingSince">,
+  now = new Date(),
+  timezone = "Europe/Berlin"
+): boolean {
+  if (!source.enabled) return false;
+  // Manual PDF/snapshot sources never need background polling runs.
+  if (source.kind === "manual") return false;
+  const nowMs = now.getTime();
+  const lastAttemptMs = row?.last_attempt_at ? Date.parse(String(row.last_attempt_at)) : Number.NaN;
+  const hours = source.scheduleHours ?? (source.kind === "solana" ? 6 : 24);
+  if (Number.isFinite(lastAttemptMs) && nowMs - lastAttemptMs < hours * 3_600_000) {
+    return false;
+  }
+  if (source.kind === "dkb-fints" && source.settings?.scheduleMode === "settlement-triggered") {
+    const lastSuccessRaw = row?.last_success_at ? String(row.last_success_at) : undefined;
+    const lastSuccessMs = lastSuccessRaw ? Date.parse(lastSuccessRaw) : Number.NaN;
+    const fallbackDays = Number.isFinite(Number(source.settings.fallbackDays))
+      ? Math.max(1, Math.min(30, Number(source.settings.fallbackDays)))
+      : 6;
+    if (!Number.isFinite(lastSuccessMs) || nowMs - lastSuccessMs >= fallbackDays * 86_400_000) {
+      return true;
+    }
+    const localParts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).formatToParts(now);
+    const todayIso = `${localParts.find((p) => p.type === "year")?.value}-${localParts.find((p) => p.type === "month")?.value}-${localParts.find((p) => p.type === "day")?.value}`;
+    const dayOfMonth = Number(localParts.find((p) => p.type === "day")?.value);
+    const daysOfMonth = Array.isArray(source.settings.scheduleDaysOfMonth)
+      ? source.settings.scheduleDaysOfMonth.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 31)
+      : [];
+    if (daysOfMonth.includes(dayOfMonth) && (!lastSuccessRaw || !lastSuccessRaw.startsWith(todayIso))) {
+      return true;
+    }
+    return db.hasDepotSettlementBookingSince(lastSuccessRaw);
+  }
+  return true;
+}
 
 export function requiresUserAction(message: string): boolean {
   // A concrete FinTS bank error is an error, even if its text mentions "Freigabe".

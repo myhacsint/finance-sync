@@ -6,8 +6,10 @@ import {
   buildDashboardReview,
   parseSpendingLineId,
   resolveReviewCategory,
-  updateActualReviewTransaction
+  updateActualReviewTransaction,
+  updateActualReviewTransactionsBatch
 } from "./dashboard-review.js";
+import { attachReviewSuggestions } from "./dashboard-spending.js";
 
 function line(partial: Partial<SpendingLine> & Pick<SpendingLine, "id">): SpendingLine {
   return {
@@ -141,6 +143,69 @@ test("Actual-Writeback setzt Kategorie und legt Payee bei Bedarf an", async () =
     "download:budget",
     "create:Amazon",
     "update:child:food:payee-amazon",
+    "sync",
+    "shutdown"
+  ]);
+});
+
+test("Historische Auto-Vorschläge nutzen PayPal-Verwendungszweck und ignorieren Amazon/PayPal-P2P", () => {
+  const categories = new Map([
+    ["cat-ai", { id: "cat-ai", name: "Homelab & IT", is_income: false }],
+    ["cat-food", { id: "cat-food", name: "Lebensmittel", is_income: false }]
+  ]);
+  const payees = new Map([
+    ["p-rewe", { id: "p-rewe", name: "REWE Markt" }],
+    ["p-pp", { id: "p-pp", name: "Paypal Europe S.A.R.L. Et Cie S.C.A" }],
+    ["p-amz", { id: "p-amz", name: "Amazon EU S.A R.L." }]
+  ]);
+  const history = [
+    { id: "h1", account: "a", date: "2026-06-01", amount: -2300, payee: "p-pp", category: "cat-ai", notes: "105/PP.6867.PP/. OpenAI Ireland Limited, Ihr Einkauf bei OpenAI Ireland Limited" },
+    { id: "h2", account: "a", date: "2026-07-01", amount: -2300, payee: "p-pp", category: "cat-ai", notes: "106/PP.6867.PP/. OpenAI Ireland Limited, Ihr Einkauf bei OpenAI Ireland Limited" },
+    { id: "h3", account: "a", date: "2026-07-02", amount: -4500, payee: "p-rewe", category: "cat-food" },
+    { id: "h4", account: "a", date: "2026-07-09", amount: -5200, payee: "p-rewe", category: "cat-food" },
+    { id: "h5", account: "a", date: "2026-07-10", amount: -1999, payee: "p-amz", category: "cat-ai" },
+    { id: "h6", account: "a", date: "2026-07-11", amount: -2999, payee: "p-amz", category: "cat-ai" }
+  ];
+  const enriched = attachReviewSuggestions([
+    line({ id: "u1:u1", merchant: "REWE Markt", displayMerchant: "REWE Markt", direction: "expense" }),
+    line({ id: "u2:u2", merchant: "Paypal Europe S.A.R.L. Et Cie S.C.A", displayMerchant: "Paypal Europe S.A.R.L. Et Cie S.C.A", suggestedPayee: "OpenAI Ireland Limited", direction: "expense" }),
+    line({ id: "u3:u3", merchant: "Amazon EU S.A R.L.", displayMerchant: "Amazon EU S.A R.L.", direction: "expense" })
+  ], history, categories, payees);
+  assert.equal(enriched[0].suggestion?.categoryLabel, "Lebensmittel");
+  assert.equal(enriched[0].suggestion?.confidence, "high");
+  assert.equal(enriched[1].suggestion?.categoryLabel, "Homelab & IT");
+  assert.equal(enriched[1].suggestion?.source, "paypal-memo");
+  assert.equal(enriched[2].suggestion, undefined);
+});
+
+test("Batch-Writeback aktualisiert mehrere Buchungen in einer Actual-Sitzung", async () => {
+  const calls: string[] = [];
+  const res = await updateActualReviewTransactionsBatch({
+    items: [
+      { lineId: "p1:t1", categoryId: "cat-food" },
+      { lineId: "p2:t2", categoryId: "cat-ai", payeeName: "OpenAI Ireland Limited" }
+    ],
+    serverURL: "http://actual",
+    budgetId: "budget",
+    password: "secret",
+    dataDir: "/tmp/unused",
+    loadApi: async () => ({
+      async init() { calls.push("init"); },
+      async downloadBudget() { calls.push("download"); },
+      async getPayees() { return []; },
+      async createPayee(p) { calls.push(`create:${p.name}`); return "pid-openai"; },
+      async updateTransaction(id, fields) { calls.push(`update:${id}:${fields.category}:${fields.payee ?? ""}`); },
+      async sync() { calls.push("sync"); },
+      async shutdown() { calls.push("shutdown"); }
+    })
+  });
+  assert.equal(res.updated, 2);
+  assert.deepEqual(calls, [
+    "init",
+    "download",
+    "update:t1:cat-food:",
+    "create:OpenAI Ireland Limited",
+    "update:t2:cat-ai:pid-openai",
     "sync",
     "shutdown"
   ]);

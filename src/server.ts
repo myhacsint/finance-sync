@@ -541,6 +541,21 @@ const server = createServer(async (req, res) => {
         aliasTo: payload.aliasTo
       }));
     }
+    if (req.method === "PUT" && url.pathname === "/api/dashboard/review/transactions/batch") {
+      const payload = await body(req, 131_072).catch(() => {
+        throw new FinanceServiceError("Ungültige Sammel-Prüfanfrage", 400);
+      }) as { items?: Array<{ lineId?: string; categoryKey?: string; payeeName?: string; aliasTo?: string }> };
+      return json(res, 200, await service.applyReviewTransactionsBatch({
+        items: Array.isArray(payload.items)
+          ? payload.items.map((item) => ({
+              lineId: String(item.lineId ?? ""),
+              categoryKey: item.categoryKey,
+              payeeName: item.payeeName,
+              aliasTo: item.aliasTo
+            }))
+          : []
+      }));
+    }
     if (req.method === "PUT" && url.pathname === "/api/dashboard/review/merchant-alias") {
       const payload = await body(req, 4096).catch(() => {
         throw new FinanceServiceError("Ungültiger Händleralias", 400);
@@ -652,6 +667,10 @@ const server = createServer(async (req, res) => {
       const requested = Number(url.searchParams.get("limit") ?? 100);
       const limit = Number.isSafeInteger(requested) ? Math.max(1, Math.min(500, requested)) : 100;
       return json(res, 200, await service.getNewsletterAnalyses(limit));
+    }
+    if (req.method === "POST" && url.pathname === "/api/dashboard/investment-newsletters/archive-stale") {
+      const payload = await body(req, 4096).catch(() => ({})) as { maxAgeDays?: number };
+      return json(res, 200, service.archiveStaleNewsletters(Number(payload.maxAgeDays ?? 14)));
     }
     const newsletterState = /^\/api\/dashboard\/investment-newsletters\/([^/]+)\/state$/.exec(url.pathname);
     if (req.method === "PATCH" && newsletterState) {

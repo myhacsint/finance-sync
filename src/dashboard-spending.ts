@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { readSecret } from "./config.js";
+import { withActualReadSession } from "./actual-session.js";
 import type { AppConfig } from "./types.js";
 import {
   DEFAULT_MERCHANT_RULES,
   applyMerchantRules,
   mergeMerchantRules,
+  normalizeMerchantLabel,
   type MerchantRule
 } from "./merchant-rules.js";
+import { extractPaypalMerchant, isOpaquePaymentIntermediary } from "./paypal-memo.js";
 
 interface ActualAccount {
   id: string;
@@ -67,12 +67,23 @@ interface ActualSpendingApi {
 
 export type ActualSpendingApiLoader = () => Promise<ActualSpendingApi>;
 
+export interface ReviewCategorySuggestion {
+  categoryKey: string;
+  categoryLabel: string;
+  confidence: "high" | "medium";
+  matchCount: number;
+  totalCount: number;
+  source: "history" | "paypal-memo";
+}
+
 export interface SpendingLine {
   id: string;
   date: string;
   merchantKey: string;
   merchant: string;
   displayMerchant?: string;
+  suggestedPayee?: string;
+  suggestion?: ReviewCategorySuggestion;
   notes: string;
   accountKey: string;
   accountLabel: string;
@@ -470,19 +481,24 @@ function normalizeLine(
     if (signed === 0) return null;
     const direction = signed > 0 ? "income" : "expense";
     const amountMinor = Math.abs(signed);
+    const rawPayee = payee?.name ?? parentPayee?.name ?? transaction.imported_payee
+      ?? parent.imported_payee;
+    const rawNotes = transaction.notes ?? parent.notes;
+    const extractedPaypal = extractPaypalMerchant(rawPayee, rawNotes);
     const displayMerchant = safeLabel(
-      payee?.name ?? parentPayee?.name ?? transaction.imported_payee
-        ?? parent.imported_payee ?? transaction.notes ?? parent.notes,
+      rawPayee ?? rawNotes,
       direction === "income" ? "Unbekannte Einnahme" : "Unbekannter Händler"
     );
     const merchant = safeMerchant(displayMerchant);
+    const suggestedPayee = extractedPaypal ? safeLabel(extractedPaypal, "") || undefined : undefined;
     return {
       id: `${parent.id}:${transaction.id}`,
       date: transaction.date || parent.date,
       merchantKey: merchantKey(transaction, parent, payee, parentPayee, merchant),
       merchant,
       displayMerchant,
-      notes: safeLabel(transaction.notes ?? parent.notes, ""),
+      ...(suggestedPayee ? { suggestedPayee } : {}),
+      notes: safeLabel(rawNotes, ""),
       accountKey: account.key,
       accountLabel: account.label,
       categoryKey: "uncategorized",
@@ -518,6 +534,102 @@ function normalizeLine(
     amountMinor,
     direction: "expense"
   };
+}
+
+function suggestionHistoryStartDate(endDate: string, startDate: string): string {
+  const year = Number(endDate.slice(0, 4));
+  const fallback = Number.isFinite(year) ? `${year - 2}-01-01` : startDate;
+  return fallback < startDate ? fallback : startDate;
+}
+
+export function attachReviewSuggestions(
+  lines: SpendingLine[],
+  historyTransactions: ActualTransaction[],
+  categories: Map<string, ActualCategory>,
+  payees: Map<string, ActualPayee>
+): SpendingLine[] {
+  const countsByKey = new Map<string, Map<string, number>>();
+  const record = (direction: "income" | "expense", label: string | undefined | null, categoryId: string) => {
+    if (!label || isOpaquePaymentIntermediary(label)) return;
+    const normalized = normalizeMerchantLabel(label);
+    if (!normalized) return;
+    const key = `${direction}:${normalized}`;
+    let bucket = countsByKey.get(key);
+    if (!bucket) {
+      bucket = new Map<string, number>();
+      countsByKey.set(key, bucket);
+    }
+    bucket.set(categoryId, (bucket.get(categoryId) ?? 0) + 1);
+  };
+
+  for (const parent of historyTransactions) {
+    if (parent.is_child || parent.starting_balance_flag) continue;
+    const parts = parent.is_parent && parent.subtransactions?.length ? parent.subtransactions : [parent];
+    for (const part of parts) {
+      if (part.starting_balance_flag || parent.transfer_id || part.transfer_id) continue;
+      const payee = part.payee ? payees.get(part.payee) : undefined;
+      const parentPayee = parent.payee ? payees.get(parent.payee) : undefined;
+      if (payee?.transfer_acct || parentPayee?.transfer_acct) continue;
+      const category = part.category ? categories.get(part.category) : undefined;
+      if (!category) continue;
+      const direction: "income" | "expense" = category.is_income ? "income" : "expense";
+      const rawPayee = payee?.name ?? parentPayee?.name ?? part.imported_payee ?? parent.imported_payee;
+      const rawNotes = part.notes ?? parent.notes;
+      const paypalMerchant = extractPaypalMerchant(rawPayee, rawNotes);
+      if (paypalMerchant) {
+        record(direction, paypalMerchant, category.id);
+      } else {
+        record(direction, rawPayee, category.id);
+      }
+    }
+  }
+
+  const pickSuggestion = (
+    direction: "income" | "expense",
+    label: string | undefined,
+    source: "history" | "paypal-memo"
+  ): ReviewCategorySuggestion | undefined => {
+    if (!label || isOpaquePaymentIntermediary(label)) return undefined;
+    const normalized = normalizeMerchantLabel(label);
+    if (!normalized) return undefined;
+    const bucket = countsByKey.get(`${direction}:${normalized}`);
+    if (!bucket || bucket.size === 0) return undefined;
+    let totalCount = 0;
+    let bestId = "";
+    let bestCount = 0;
+    for (const [categoryId, count] of bucket.entries()) {
+      totalCount += count;
+      if (count > bestCount) {
+        bestCount = count;
+        bestId = categoryId;
+      }
+    }
+    const category = categories.get(bestId);
+    if (!category || bestCount === 0) return undefined;
+    const ratio = bestCount / totalCount;
+    let confidence: "high" | "medium" | null = null;
+    if (bestCount >= 2 && ratio >= 0.8) confidence = "high";
+    else if (bestCount === 1 && totalCount === 1) confidence = "medium";
+    if (!confidence) return undefined;
+    return {
+      categoryKey: publicKey("category", category.id),
+      categoryLabel: safeLabel(category.name, "Kategorie"),
+      confidence,
+      matchCount: bestCount,
+      totalCount,
+      source
+    };
+  };
+
+  return lines.map((line) => {
+    if (line.categorized) return line;
+    const direction: "income" | "expense" = line.direction === "income" ? "income" : "expense";
+    const suggestion = (line.suggestedPayee
+      ? pickSuggestion(direction, line.suggestedPayee, "paypal-memo")
+      : undefined)
+      ?? pickSuggestion(direction, line.displayMerchant ?? line.merchant, "history");
+    return suggestion ? { ...line, suggestion } : line;
+  });
 }
 
 function normalizeTransactions(
@@ -583,14 +695,14 @@ export async function readActualSpendingRange(
   }
   const password = options.password ?? readSecret("actual-password");
   if (!password) throw new Error("Actual-Zugang ist nicht verfügbar");
-  const dataDir = mkdtempSync(join(tmpdir(), "finance-spending-actual-"));
-  const api = await (options.loadApi ?? (async () =>
-    await import("@actual-app/api") as unknown as ActualSpendingApi))();
-  let initialized = false;
-  try {
-    await api.init({ dataDir, serverURL: config.serverUrl, password });
-    initialized = true;
-    await api.downloadBudget(config.budgetId);
+  return await withActualReadSession<ActualSpendingApi, ActualSpendingRangeSnapshot>({
+    serverURL: config.serverUrl,
+    budgetId: config.budgetId,
+    password,
+    dataDir: config.dataDir,
+    tempPrefix: "finance-spending-actual-",
+    loadApi: options.loadApi
+  }, async (api) => {
     const [actualAccounts, actualCategories, hiddenCategories, actualPayees] = await Promise.all([
       api.getAccounts(),
       api.getCategories(),
@@ -625,13 +737,30 @@ export async function readActualSpendingRange(
         key: publicKey("account", account.id),
         label: safeAccountLabel(account.name)
       }));
-    const accountTransactions = await Promise.all(accounts.map(async (account) => ({
+    const fetchStart = options.mode === "review" && !options.monthCheck
+      ? suggestionHistoryStartDate(endDate, startDate)
+      : startDate;
+    const rawAccountTransactions = await Promise.all(accounts.map(async (account) => ({
       account,
-      transactions: await api.getTransactions(account.id, startDate, endDate)
+      allTransactions: await api.getTransactions(account.id, fetchStart, endDate)
     })));
-    const lines = accountTransactions
+    const accountTransactions = rawAccountTransactions.map(({ account, allTransactions }) => ({
+      account,
+      transactions: fetchStart === startDate
+        ? allTransactions
+        : allTransactions.filter((t) => (t.date || "") >= startDate && (t.date || "") <= endDate)
+    }));
+    const rawLines = accountTransactions
       .flatMap(({ account, transactions }) => normalizeTransactions(transactions, account, categories, payees, options.mode ?? "expenses"))
       .sort((left, right) => right.date.localeCompare(left.date) || right.id.localeCompare(left.id));
+    const lines = options.mode === "review" && !options.monthCheck
+      ? attachReviewSuggestions(
+          rawLines,
+          rawAccountTransactions.flatMap(({ allTransactions }) => allTransactions),
+          categories,
+          payees
+        )
+      : rawLines;
     const incomeByMonth: Record<string, number> = {};
     for (const { transactions } of accountTransactions) {
       for (const parent of transactions) {
@@ -666,10 +795,7 @@ export async function readActualSpendingRange(
       catalog
       , incomeByMonth
     };
-  } finally {
-    if (initialized) await api.shutdown().catch(() => undefined);
-    rmSync(dataDir, { recursive: true, force: true });
-  }
+  });
 }
 
 function safePageSize(value: number | undefined): number {

@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { readSecret } from "./config.js";
+import { withActualReadSession } from "./actual-session.js";
 import type { AppConfig, SavingsIncomeTreatment } from "./types.js";
 
 interface ActualAccount {
@@ -238,6 +236,14 @@ export function buildDashboardSavingsBaseline(
     config.analysis?.savingsBaseline?.manualForwardedIncomeMerchantKeys ?? []
   );
   const assignments = config.analysis?.savingsBaseline?.manualForwardedIncomeAssignments ?? {};
+  const autoAssign = config.analysis?.savingsBaseline?.manualForwardedIncomeAutoAssign;
+  const resolveManualMonth = (line: SavingsCashflowLine): string | undefined => {
+    const explicit = assignments[line.bookingKey];
+    if (explicit) return explicit;
+    if (autoAssign === "booking-month") return line.date.slice(0, 7);
+    if (autoAssign === "previous-month") return shiftMonth(line.date.slice(0, 7), -1);
+    return undefined;
+  };
   const merchantRules = config.analysis?.savingsBaseline?.incomeMerchantRules ?? {};
   const bookingRules = config.analysis?.savingsBaseline?.incomeBookingRules ?? {};
   const committedOutflowBookingKeys = new Set(
@@ -296,7 +302,7 @@ export function buildDashboardSavingsBaseline(
       && months.has(line.date.slice(0, 7))
   );
   const assignedManualLines = manualLines.flatMap((line) => {
-    const month = assignments[line.bookingKey];
+    const month = resolveManualMonth(line);
     return month && months.has(month) ? [{ ...line, month }] : [];
   });
   const regularSecondIncomeMedian = median(assignedManualLines.map((line) => line.amountMinor));
@@ -325,7 +331,7 @@ export function buildDashboardSavingsBaseline(
       continue;
     }
     if (line.amountMinor > 0 && configuredManual.has(line.merchantKey)) {
-      const assignedMonth = assignments[line.bookingKey];
+      const assignedMonth = resolveManualMonth(line);
       const assignedItem = assignedMonth ? months.get(assignedMonth) : undefined;
       if (!assignedItem || regularSecondIncomeMedian === null) {
         item.manualForwardedUnassignedMinor += line.amountMinor;
@@ -549,14 +555,14 @@ export async function readActualSavingsCashflow(
   );
   const password = options.password ?? readSecret("actual-password");
   if (!password) throw new Error("Actual-Zugang ist nicht verfügbar");
-  const dataDir = mkdtempSync(join(tmpdir(), "finance-savings-actual-"));
-  const api = await (options.loadApi ?? (async () =>
-    await import("@actual-app/api") as unknown as ActualCashflowApi))();
-  let initialized = false;
-  try {
-    await api.init({ dataDir, serverURL: config.serverUrl, password });
-    initialized = true;
-    await api.downloadBudget(config.budgetId);
+  return await withActualReadSession<ActualCashflowApi, SavingsCashflowSnapshot>({
+    serverURL: config.serverUrl,
+    budgetId: config.budgetId,
+    password,
+    dataDir: config.dataDir,
+    tempPrefix: "finance-savings-actual-",
+    loadApi: options.loadApi
+  }, async (api) => {
     const [accounts, visibleCategories, hiddenCategories, payees] = await Promise.all([
       api.getAccounts(),
       api.getCategories(),
@@ -609,8 +615,5 @@ export async function readActualSavingsCashflow(
       generatedAt: now.toISOString(),
       lines
     };
-  } finally {
-    if (initialized) await api.shutdown().catch(() => undefined);
-    rmSync(dataDir, { recursive: true, force: true });
-  }
+  });
 }

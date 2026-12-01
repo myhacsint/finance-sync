@@ -1,4 +1,4 @@
-import { existsSync, statfsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { AppConfig } from "./types.js";
 import type { FinanceDatabase } from "./database.js";
@@ -16,6 +16,11 @@ export interface HealthReport {
   backup: {
     status: "ok" | "warning" | "critical";
     lastSuccessAt?: string;
+    v2LastSuccessAt?: string;
+  };
+  dataQuality?: {
+    unreviewedNewsletters: number;
+    staleUnreviewedNewsletters: number;
   };
   archive: {
     status: "ok" | "warning" | "critical";
@@ -106,6 +111,66 @@ export function buildHealth(db: FinanceDatabase, config: AppConfig): HealthRepor
       backupStatus = "warning";
     }
   }
+  const v2Marker = join(paths.backup, "v2", "last-local-success.json");
+  let v2LastSuccessAt: string | undefined;
+  if (existsSync(v2Marker)) {
+    try {
+      const v2 = JSON.parse(readFileSync(v2Marker, "utf8")) as { completed_utc?: string; result?: string };
+      if (typeof v2.completed_utc === "string") {
+        v2LastSuccessAt = v2.completed_utc;
+        const v2Ms = Date.parse(v2.completed_utc);
+        const v2Days = Number.isFinite(v2Ms) ? (now - v2Ms) / 86_400_000 : Number.POSITIVE_INFINITY;
+        if (v2.result && v2.result !== "PASS") {
+          critical.push(`Finance-Hub v2-Backup meldet Status ${String(v2.result)}`);
+          backupStatus = "critical";
+        } else if (v2Days > 2) {
+          critical.push(`Letztes v2-Backup ist ${Math.floor(v2Days)} Tage alt`);
+          backupStatus = "critical";
+        } else if (v2Days > 1.25) {
+          warnings.push("Letztes v2-Backup ist älter als 30 Stunden");
+          if (backupStatus === "ok") backupStatus = "warning";
+        }
+      }
+    } catch {
+      warnings.push("Finance-Hub v2-Backup-Marker ist nicht lesbar");
+      if (backupStatus === "ok") backupStatus = "warning";
+    }
+  }
+  const adjustments = config.analysis?.expenseStructure?.adjustments ?? [];
+  if (adjustments.length > 0) {
+    const currentYear = Number(new Intl.DateTimeFormat("en-CA", {
+      timeZone: config.timezone || "Europe/Berlin",
+      year: "numeric"
+    }).format(new Date(now)));
+    const coversCurrent = adjustments.some((adj) => {
+      if (Number.isInteger(adj.year)) return adj.year === currentYear;
+      if (Number.isInteger(adj.validFromYear) || Number.isInteger(adj.validToYear)) {
+        return (adj.validFromYear === undefined || currentYear >= adj.validFromYear)
+          && (adj.validToYear === undefined || currentYear <= adj.validToYear);
+      }
+      return false;
+    });
+    if (!coversCurrent) {
+      warnings.push(`Ausgabenstruktur-Zusatzwerte decken das laufende Jahr ${currentYear} nicht ab`);
+    }
+  }
+  let dataQuality: HealthReport["dataQuality"];
+  const sqlite = (db as { db?: { prepare?: (sql: string) => { get: (...args: unknown[]) => Record<string, unknown> | undefined } } }).db;
+  if (sqlite && typeof sqlite.prepare === "function") {
+    try {
+      const cutoff = new Date(now - 14 * 86_400_000).toISOString();
+      const row = sqlite.prepare(
+        `SELECT COUNT(*) AS total, SUM(CASE WHEN received_at < ? THEN 1 ELSE 0 END) AS stale
+         FROM newsletter_analyses WHERE state = 'UNREVIEWED'`
+      ).get(cutoff);
+      dataQuality = {
+        unreviewedNewsletters: Number(row?.total ?? 0),
+        staleUnreviewedNewsletters: Number(row?.stale ?? 0)
+      };
+    } catch {
+      // Optional informational metric
+    }
+  }
   const fs = statfsSync(paths.archive);
   const freeBytes = Number(fs.bavail) * Number(fs.bsize);
   const totalBytes = Number(fs.blocks) * Number(fs.bsize);
@@ -126,8 +191,10 @@ export function buildHealth(db: FinanceDatabase, config: AppConfig): HealthRepor
     freeBytes,
     backup: {
       status: backupStatus,
-      lastSuccessAt: backupLastSuccessAt
+      lastSuccessAt: backupLastSuccessAt,
+      ...(v2LastSuccessAt ? { v2LastSuccessAt } : {})
     },
+    ...(dataQuality ? { dataQuality } : {}),
     archive: {
       status: archiveStatus,
       freeBytes,

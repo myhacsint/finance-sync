@@ -276,3 +276,59 @@ test("Actual-Leser bildet nur pseudonyme Gegenparteischlüssel und erkennt Trans
   assert.equal(result.lines[1].transfer, true);
   assert.doesNotMatch(JSON.stringify(result.lines.map(({ purpose: _purpose, ...line }) => line)), /private-payee|123456/);
 });
+
+test("manualForwardedIncomeAutoAssign weist neue Monate automatisch zu und respektiert explizite Overrides", () => {
+  const manualKey = savingsMerchantKey("ilona");
+  const cfg: AppConfig = {
+    port: 8080,
+    timezone: "Europe/Berlin",
+    sources: [],
+    analysis: {
+      savingsBaseline: {
+        manualForwardedIncomeMerchantKeys: [manualKey],
+        manualForwardedIncomeAssignments: {
+          "booking-00000000000000000001": "2026-07"
+        },
+        manualForwardedIncomeAutoAssign: "booking-month"
+      }
+    }
+  };
+  const result = buildDashboardSavingsBaseline(
+    {
+      startDate: "2026-06-01",
+      endDate: "2026-09-30",
+      generatedAt: "2026-10-05T08:00:00Z",
+      lines: [
+        {
+          bookingKey: "booking-00000000000000000001",
+          date: "2026-08-01",
+          amountMinor: 200_000,
+          categoryLabel: "Gehalt",
+          categoryIsIncome: true,
+          merchantKey: manualKey,
+          purpose: "Haushalt",
+          transfer: false,
+          startingBalance: false
+        },
+        {
+          bookingKey: "booking-00000000000000000002",
+          date: "2026-09-02",
+          amountMinor: 200_000,
+          categoryLabel: "Gehalt",
+          categoryIsIncome: true,
+          merchantKey: manualKey,
+          purpose: "Haushalt",
+          transfer: false,
+          startingBalance: false
+        }
+      ]
+    },
+    cfg,
+    new Date("2026-10-05T08:00:00Z"),
+    4
+  );
+  assert.equal(result.manualForwardedIncome.status, "assigned");
+  assert.equal(result.manualForwardedIncome.unassignedOccurrences, 0);
+  assert.equal(result.months.find((m) => m.month === "2026-07")?.secondIncomeRegularMinor, 200_000);
+  assert.equal(result.months.find((m) => m.month === "2026-09")?.secondIncomeRegularMinor, 200_000);
+});

@@ -40,6 +40,7 @@ export interface DashboardReview {
     uncategorized: number;
     uncategorizedExpenses: number;
     uncategorizedIncome: number;
+    suggestedHigh?: number;
     recurringOpen: number;
     optimizationsOpen: number;
     open: number;
@@ -107,6 +108,7 @@ export function buildDashboardReview(input: DashboardReviewInput): DashboardRevi
   const uncategorized = input.uncategorized.filter((item) => !item.categorized);
   const uncategorizedExpenses = uncategorized.filter((item) => item.direction !== "income");
   const uncategorizedIncome = uncategorized.filter((item) => item.direction === "income");
+  const suggestedHigh = uncategorized.filter((item) => item.suggestion?.confidence === "high").length;
   return {
     generatedAt: input.generatedAt,
     taxonomy,
@@ -115,6 +117,7 @@ export function buildDashboardReview(input: DashboardReviewInput): DashboardRevi
       uncategorized: uncategorized.length,
       uncategorizedExpenses: uncategorizedExpenses.length,
       uncategorizedIncome: uncategorizedIncome.length,
+      suggestedHigh,
       recurringOpen: input.recurringOpen,
       optimizationsOpen: input.optimizationsOpen,
       open: uncategorized.length + input.recurringOpen + input.optimizationsOpen
@@ -172,6 +175,62 @@ export async function updateActualReviewTransaction(options: {
     });
     await api.sync();
     return { transactionId, payeeId };
+  } finally {
+    if (initialized) await api.shutdown().catch(() => undefined);
+    if (ownedDir) rmSync(dataDir, { recursive: true, force: true });
+  }
+}
+
+export async function updateActualReviewTransactionsBatch(options: {
+  items: Array<{
+    lineId: string;
+    categoryId?: string | null;
+    payeeName?: string;
+  }>;
+  serverURL: string;
+  budgetId: string;
+  password: string;
+  dataDir?: string;
+  loadApi: () => Promise<ActualReviewApi>;
+}): Promise<{ updated: number }> {
+  if (options.items.length === 0) return { updated: 0 };
+  const dataDir = options.dataDir ?? mkdtempSync(join(tmpdir(), "finance-review-batch-actual-"));
+  const ownedDir = !options.dataDir;
+  const api = await options.loadApi();
+  let initialized = false;
+  try {
+    await api.init({
+      dataDir,
+      serverURL: options.serverURL,
+      password: options.password
+    });
+    initialized = true;
+    await api.downloadBudget(options.budgetId);
+    const payees = await api.getPayees();
+    const resolvePayeeId = async (rawName?: string): Promise<string | null> => {
+      const name = rawName?.trim().slice(0, 80) || "";
+      if (!name) return null;
+      const existing = payees.find(
+        (payee) => payee.name.localeCompare(name, "de", { sensitivity: "accent" }) === 0
+      );
+      if (existing) return existing.id;
+      const createdId = await api.createPayee({ name });
+      payees.push({ id: createdId, name });
+      return createdId;
+    };
+    let updated = 0;
+    for (const item of options.items) {
+      const { transactionId } = parseSpendingLineId(item.lineId);
+      const payeeId = await resolvePayeeId(item.payeeName);
+      if (item.categoryId === undefined && !payeeId) continue;
+      await api.updateTransaction(transactionId, {
+        ...(item.categoryId !== undefined ? { category: item.categoryId } : {}),
+        ...(payeeId ? { payee: payeeId } : {})
+      });
+      updated += 1;
+    }
+    if (updated > 0) await api.sync();
+    return { updated };
   } finally {
     if (initialized) await api.shutdown().catch(() => undefined);
     if (ownedDir) rmSync(dataDir, { recursive: true, force: true });

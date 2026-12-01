@@ -1,7 +1,5 @@
 import {createHash} from 'node:crypto';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {join} from 'node:path';
-import {tmpdir} from 'node:os';
+import {withActualReadSession} from './actual-session.js';
 export interface PaymentRow {id:string;account:string;date:string;amount:number;payee?:string;notes?:string;transfer_id?:string|null;is_child?:boolean;is_parent?:boolean;starting_balance_flag?:boolean}
 interface Account {id:string;name:string;offbudget?:boolean;closed?:boolean}
 const kind=(name:string)=>/paypal/i.test(name)?'paypal':/kreditkarte|miles|mastercard|visa/i.test(name)?'card':/giro|dkb|comdirect/i.test(name)?'bank':'other';
@@ -40,10 +38,10 @@ interface PaymentApi {
  getAccounts():Promise<Account[]>;getPayees():Promise<Array<{id:string;name:string}>>;
  getTransactions(account:string,start:string,end:string):Promise<PaymentRow[]>;shutdown():Promise<void>;
 }
-export async function readPaymentPaths(options:{serverURL:string;password:string;budgetId:string;loadApi:()=>Promise<PaymentApi>},now=new Date()){
- const dir=mkdtempSync(join(tmpdir(),'finance-payment-read-')),api=await options.loadApi();let initialized=false;
- try{
-  await api.init({dataDir:dir,serverURL:options.serverURL,password:options.password});initialized=true;await api.downloadBudget(options.budgetId);
+export async function readPaymentPaths(options:{serverURL:string;password:string;budgetId:string;dataDir?:string;loadApi?:()=>Promise<PaymentApi>},now=new Date()){
+ return await withActualReadSession<PaymentApi, {generatedAt:string;startDate:string;endDate:string;suggestions:ReturnType<typeof paymentSuggestions>['suggestions'];truncated:boolean;readonly:true}>({
+  serverURL:options.serverURL,budgetId:options.budgetId,password:options.password,dataDir:options.dataDir,tempPrefix:'finance-payment-read-',loadApi:options.loadApi
+ },async(api)=>{
   const accounts=await api.getAccounts(),payees=new Map((await api.getPayees()).map(p=>[p.id,p.name]));
   const end=now.toISOString().slice(0,10),start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-6,1)).toISOString().slice(0,10);
   const rows:PaymentRow[]=[];
@@ -52,5 +50,5 @@ export async function readPaymentPaths(options:{serverURL:string;password:string
    if(rows.length>20000)throw new Error('Prüfumfang überschritten');
   }
   return {generatedAt:now.toISOString(),startDate:start,endDate:end,...paymentSuggestions(accounts,rows),readonly:true};
- }finally{if(initialized)await api.shutdown().catch(()=>undefined);rmSync(dir,{recursive:true,force:true});}
+ });
 }

@@ -70,6 +70,11 @@ export function loadConfig(): AppConfig {
                   && /^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))
               )
             ),
+            manualForwardedIncomeAutoAssign:
+              parsed.analysis.savingsBaseline.manualForwardedIncomeAutoAssign === "booking-month"
+                || parsed.analysis.savingsBaseline.manualForwardedIncomeAutoAssign === "previous-month"
+                ? parsed.analysis.savingsBaseline.manualForwardedIncomeAutoAssign
+                : undefined,
             incomeMerchantRules: savingsIncomeRules(
               parsed.analysis.savingsBaseline.incomeMerchantRules,
               /^merchant-[a-f0-9]{16}$/

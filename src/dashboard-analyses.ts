@@ -226,6 +226,19 @@ function adjustmentAmount(
   return null;
 }
 
+function adjustmentAppliesToYear(
+  adjustment: ExpenseAnalysisAdjustment,
+  year: number
+): boolean {
+  if (Number.isInteger(adjustment.year)) return adjustment.year === year;
+  if (Number.isInteger(adjustment.validFromYear) || Number.isInteger(adjustment.validToYear)) {
+    const afterStart = adjustment.validFromYear === undefined || year >= adjustment.validFromYear;
+    const beforeEnd = adjustment.validToYear === undefined || year <= adjustment.validToYear;
+    return afterStart && beforeEnd;
+  }
+  return false;
+}
+
 function buildPeriod(
   snapshot: ActualSpendingRangeSnapshot,
   config: AppConfig,
@@ -252,7 +265,7 @@ function buildPeriod(
       };
     });
   for (const adjustment of config.analysis?.expenseStructure?.adjustments ?? []) {
-    if (adjustment.year !== year) continue;
+    if (!adjustmentAppliesToYear(adjustment, year)) continue;
     const amountMinor = adjustmentAmount(adjustment, months);
     if (amountMinor === null || amountMinor === 0) continue;
     items.push({

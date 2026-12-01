@@ -11,6 +11,74 @@ type NewsletterPrice = {
   source?: string;
 };
 
+export interface ZoneProximitySignal {
+  kind: "in-entry" | "near-entry" | "in-target" | "near-target" | "near-invalidation";
+  distancePercent: number;
+  label: string;
+}
+
+function parseZoneBounds(text: string | null | undefined): [number, number] | null {
+  if (!text) return null;
+  const cleaned = String(text)
+    .replace(/±\s*\d+(?:[.,]\d+)?\s*%/g, "")
+    .replace(/\b\d+(?:[.,]\d+)?\s*%/g, "");
+  const matches = [...cleaned.matchAll(/\b(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\b/g)];
+  const values: number[] = [];
+  for (const m of matches) {
+    let raw = m[1];
+    // German thousands separator (e.g. 1.250 or 10.500,50) vs decimal comma (42,63)
+    if (/\.\d{3}(?:\D|$)/.test(raw) && !raw.includes(",")) {
+      raw = raw.replace(/\./g, "");
+    } else if (raw.includes(".") && raw.includes(",")) {
+      raw = raw.replace(/\./g, "").replace(",", ".");
+    } else if (raw.includes(",")) {
+      raw = raw.replace(",", ".");
+    }
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0 && n < 10_000_000) values.push(n);
+  }
+  if (values.length === 0) return null;
+  if (values.length === 1) return [values[0], values[0]];
+  const low = Math.min(values[0], values[1]);
+  const high = Math.max(values[0], values[1]);
+  // Guard against wildly unrelated numbers like "Zone 1 bei 105" where "1" was matched first
+  if (high > low * 5 && low <= 10) return [high, high];
+  return [low, high];
+}
+
+export function evaluateZoneProximity(
+  priceMinor: number | null | undefined,
+  entryZone: string | null | undefined,
+  targetZone: string | null | undefined,
+  invalidation: string | null | undefined
+): ZoneProximitySignal | null {
+  if (!Number.isFinite(priceMinor) || !priceMinor || priceMinor <= 0) return null;
+  const current = priceMinor / 100;
+  const check = (
+    zone: string | null | undefined,
+    inKind: ZoneProximitySignal["kind"],
+    nearKind: ZoneProximitySignal["kind"],
+    name: string
+  ): ZoneProximitySignal | null => {
+    const bounds = parseZoneBounds(zone);
+    if (!bounds) return null;
+    const [low, high] = bounds;
+    if (current >= low && current <= high) {
+      return { kind: inKind, distancePercent: 0, label: `In ${name}` };
+    }
+    const nearest = current < low ? low : high;
+    const dist = Math.round(Math.abs(current - nearest) / nearest * 1000) / 10;
+    if (dist <= 5) {
+      const dir = current < low ? "unter" : "über";
+      return { kind: nearKind, distancePercent: dist, label: `${dist.toFixed(1).replace(".", ",")} % ${dir} ${name}` };
+    }
+    return null;
+  };
+  return check(entryZone, "in-entry", "near-entry", "Einstiegszone")
+    ?? check(targetZone, "in-target", "near-target", "Zielzone")
+    ?? check(invalidation, "near-invalidation", "near-invalidation", "Invalidierung");
+}
+
 export function buildCouncilInvestmentSnapshot(input: {
   generatedAt: string;
   state: "empty" | "ready";
@@ -83,6 +151,17 @@ export function buildCouncilInvestmentSnapshot(input: {
     const price = pricesByKey.get(normalizeNewsletterInstrument(group.ticker))
       ?? pricesByKey.get(normalizeNewsletterInstrument(group.instrument))
       ?? null;
+    const generatedMs = Date.parse(input.generatedAt);
+    const latestMs = Date.parse(String(latestAnalysis?.receivedAt ?? ""));
+    const stale = Number.isFinite(generatedMs) && Number.isFinite(latestMs)
+      ? (generatedMs - latestMs) > 14 * 86_400_000
+      : false;
+    const priceSignal = evaluateZoneProximity(
+      price?.priceMinor,
+      latestThesis?.entryZone,
+      latestThesis?.targetZone,
+      latestThesis?.invalidation
+    );
     return {
       instrumentKey: group.instrumentKey,
       instrument: group.instrument,
@@ -91,6 +170,8 @@ export function buildCouncilInvestmentSnapshot(input: {
       sources: [...group.sources].sort(),
       supportedBy: groupAnalyses.length,
       latestAt: latestAnalysis?.receivedAt ?? null,
+      stale,
+      priceSignal,
       reviewState: groupAnalyses.every((item) => item.reviewState === "REVIEWED")
         ? "REVIEWED"
         : groupAnalyses.every((item) => item.reviewState === "DISMISSED") ? "DISMISSED" : "UNREVIEWED",
@@ -126,7 +207,8 @@ export function buildCouncilInvestmentSnapshot(input: {
     counts: {
       analyses: analyses.length,
       theses: analyses.reduce((sum, item) => sum + item.theses.length, 0),
-      prices: prices.length
+      prices: prices.length,
+      activeSignals: instrumentGroups.filter((group) => !group.stale && Boolean(group.priceSignal)).length
     },
     instrumentGroups,
     analyses,

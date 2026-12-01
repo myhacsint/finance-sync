@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildCouncilInvestmentSnapshot } from "./council-investment.js";
+import { buildCouncilInvestmentSnapshot, evaluateZoneProximity } from "./council-investment.js";
 import type { NewsletterAnalysis } from "./types.js";
 
 test("Council-Snapshot enthält Cockpitdaten, aber keine Postfach- oder Absenderdaten", () => {
@@ -98,4 +98,17 @@ test("Namensgleiche tickerlose Gruppen übernehmen einen vorhandenen Ticker", ()
   assert.equal(snapshot.instrumentGroups.length, 1);
   assert.equal(snapshot.instrumentGroups[0]?.instrumentKey, "LND");
   assert.equal(snapshot.instrumentGroups[0]?.ticker, "LND");
+});
+
+test("Zonen-Signal erkennt Einstiegs- und Zielzonen-Nähe mit deutschen und englischen Zahlen", () => {
+  const inEntry = evaluateZoneProximity(19_000, "180 - 200 USD", "250 USD", "160 USD");
+  assert.equal(inEntry?.kind, "in-entry");
+  assert.equal(inEntry?.distancePercent, 0);
+
+  const nearEntry = evaluateZoneProximity(4_350, "42,63 USD/oz [±2% Toleranz]", null, null);
+  assert.equal(nearEntry?.kind, "near-entry");
+  assert.ok((nearEntry?.distancePercent ?? 99) <= 2.5);
+
+  const farAway = evaluateZoneProximity(8_000_000, "$50,000", "$120,000", "$40,000");
+  assert.equal(farAway, null);
 });

@@ -182,3 +182,40 @@ test("lokale Händlerausnahme korrigiert die Klasse ohne den Betrag zu ändern",
   assert.equal(data.classes.find((row) => row.key === "DISPOSITIV")?.amountMinor, 109_900);
   assert.equal(data.classes.find((row) => row.key === "GRUNDBEDARF")?.amountMinor, 0);
 });
+
+test("serienfähige Zusatzwerte mit validFromYear gelten automatisch auch ab 2027 und anteilig im laufenden Jahr", () => {
+  const recurringCfg: AppConfig = {
+    ...config,
+    analysis: {
+      expenseStructure: {
+        oldestYear: 2024,
+        adjustments: [
+          {
+            id: "company-car-series",
+            label: "Firmenwagen",
+            category: "Auto & Kraftstoff",
+            class: "STRUKTURELL",
+            validFromYear: 2026,
+            annualAmountMinor: 960_000,
+            prorateCompletedMonths: true,
+            estimate: true
+          }
+        ]
+      }
+    }
+  };
+  const data2027 = buildDashboardAnalyses(
+    snapshot([
+      line("fuel-2026", "2026-06-01", "Aral", "Auto & Kraftstoff", 10_000),
+      line("fuel-2027", "2027-02-01", "Aral", "Auto & Kraftstoff", 10_000)
+    ]),
+    recurringCfg,
+    2027,
+    2026,
+    new Date("2027-04-10T08:00:00Z")
+  );
+  // 2027 has 3 completed months (Jan-Mar): 960_000 * 3 / 12 = 240_000 + 10_000 = 250_000
+  assert.equal(data2027.period.totalMinor, 250_000);
+  // 2026 is completed (12 months): 960_000 + 10_000 = 970_000
+  assert.equal(data2027.comparison.totalMinor, 970_000);
+});

@@ -101,7 +101,9 @@ export interface ExpenseAnalysisAdjustment {
   label: string;
   category: string;
   class: ExpenseClass;
-  year: number;
+  year?: number;
+  validFromYear?: number;
+  validToYear?: number;
   amountMinor?: number;
   annualAmountMinor?: number;
   prorateCompletedMonths?: boolean;
@@ -225,6 +227,7 @@ export interface AppConfig {
     savingsBaseline?: {
       manualForwardedIncomeMerchantKeys?: string[];
       manualForwardedIncomeAssignments?: Record<string, string>;
+      manualForwardedIncomeAutoAssign?: "booking-month" | "previous-month";
       incomeMerchantRules?: Record<string, SavingsIncomeTreatment>;
       incomeBookingRules?: Record<string, SavingsIncomeTreatment>;
       committedOutflowBookingKeys?: string[];

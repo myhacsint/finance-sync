@@ -130,3 +130,43 @@ test("health: malformed DKB turnover state does not crash /health", () => {
     assert.deepEqual(report.critical, [], raw);
   }
 });
+
+test("health warns when v2 backup marker is stale or adjustments miss current year", () => {
+  const root = mkdtempSync(join(tmpdir(), "finance-health-v2-"));
+  const previousArchive = paths.archive;
+  const previousBackup = paths.backup;
+  const previousWorkDir = process.env.FINANCE_PARSER_WORK_DIR;
+  try {
+    paths.archive = join(root, "archive");
+    paths.backup = join(root, "backup");
+    mkdirSync(paths.archive);
+    mkdirSync(join(paths.backup, "v2"), { recursive: true });
+    writeFileSync(join(paths.backup, "last-success"), "ok");
+    writeFileSync(
+      join(paths.backup, "v2", "last-local-success.json"),
+      JSON.stringify({ completed_utc: new Date(Date.now() - 36 * 3_600_000).toISOString(), result: "PASS" })
+    );
+    const workDir = join(root, "parser-work");
+    mkdirSync(join(workDir, ".queue"), { recursive: true });
+    writeFileSync(join(workDir, ".queue", "heartbeat"), "ok");
+    process.env.FINANCE_PARSER_WORK_DIR = workDir;
+    const cfg: AppConfig = {
+      ...config,
+      analysis: {
+        expenseStructure: {
+          adjustments: [{ id: "old", label: "Alt", category: "Auto", class: "STRUKTURELL", year: 2020, amountMinor: 100 }]
+        }
+      }
+    };
+    const report = buildHealth(db, cfg);
+    assert.equal(report.status, "warning");
+    assert.ok(report.warnings.some((w) => w.includes("v2-Backup")));
+    assert.ok(report.warnings.some((w) => w.includes("Ausgabenstruktur-Zusatzwerte")));
+  } finally {
+    paths.archive = previousArchive;
+    paths.backup = previousBackup;
+    if (previousWorkDir === undefined) delete process.env.FINANCE_PARSER_WORK_DIR;
+    else process.env.FINANCE_PARSER_WORK_DIR = previousWorkDir;
+    rmSync(root, { recursive: true, force: true });
+  }
+});

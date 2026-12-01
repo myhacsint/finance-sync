@@ -1,5 +1,10 @@
 import type { AppConfig, NormalizedTransaction } from "../types.js";
 import { readSecret } from "../config.js";
+import { extractPaypalMerchant } from "../paypal-memo.js";
+
+export function actualImportPayeeName(item: Pick<NormalizedTransaction, "payee" | "memo">): string | undefined {
+  return extractPaypalMerchant(item.payee, item.memo) ?? item.payee;
+}
 
 export async function pushToActual(
   config: NonNullable<AppConfig["actual"]>,
@@ -22,7 +27,7 @@ export async function pushToActual(
           account: actualAccountId,
           date: item.bookedAt.slice(0, 10),
           amount: Number(item.amountMinor),
-          payee_name: item.payee,
+          payee_name: actualImportPayeeName(item),
           notes: item.memo,
           imported_id: item.sourceTransactionId
             ? `${item.sourceId}:${item.sourceTransactionId}`

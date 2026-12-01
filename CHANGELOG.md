@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.56.0 - 2026-12-01
+
+- Expense structure adjustments now support `validFromYear`/`validToYear` series (preventing silent 2027 drop-off for recurring adjustments such as company car and health subsidy).
+- Savings baseline supports optional `manualForwardedIncomeAutoAssign` (`booking-month` / `previous-month`) while preserving explicit per-booking overrides.
+- PayPal SEPA memo parser (`src/paypal-memo.ts`) extracts underlying merchants on Actual import and in `#/review` without browser scraping.
+- Review tab (`#/review`) now provides conservative historical + PayPal-memo category suggestions and 1-click batch apply (`PUT /api/dashboard/review/transactions/batch`), while keeping opaque intermediaries (Amazon, PayPal P2P) untouched.
+- Actual Budget read endpoints now share a persistent warm read session (`src/actual-session.ts`) with incremental sync and automatic teardown before exclusive writes, eliminating repeated cold `/tmp` budget reloads.
+- Scheduler skips unnecessary background polling of `manual` sources and supports `scheduleMode: "settlement-triggered"` for `dkb-fints` (triggering on detected depot/Sparplan bookings, configured days of month, or fallback interval).
+- Investment Cockpit adds zone-proximity price signals (`evaluateZoneProximity`), staleness detection (> 14d), and 1-click archiving of stale unreviewed newsletters (`POST /api/dashboard/investment-newsletters/archive-stale`).
+- `/health` now validates `v2` backup marker freshness (when present), warns when fixed-year expense adjustments miss the current year, and reports informational newsletter backlog counts.
+
 ## 0.55.16 - 2026-11-23
 
 - DKB depot turnovers: fixed `AttributeError: 'FinTS3Segment' object has no attribute 'transactions'`, seen mostly right after a DKB app approval. The HIWDU response class was defined inside a function; python-fints finds response classes only through weak references, so once the garbage collector ran, the bank's answer was parsed as a bare segment. The segment classes are now kept alive at module level.
