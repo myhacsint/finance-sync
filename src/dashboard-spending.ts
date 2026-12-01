@@ -98,6 +98,15 @@ export interface SpendingLine {
     status: string;
     analyzedAt: string;
   };
+  amazonMatch?: {
+    orderId: string;
+    orderDate: string;
+    summary: string;
+    items: string[];
+    matchKind: "order-id" | "amount-date";
+    ambiguous: boolean;
+    source: "csv" | "json" | "email";
+  };
   notes: string;
   accountKey: string;
   accountLabel: string;

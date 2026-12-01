@@ -569,6 +569,19 @@ const server = createServer(async (req, res) => {
           : []
       }));
     }
+    if (req.method === "GET" && url.pathname === "/api/amazon-orders") {
+      return json(res, 200, service.getAmazonOrdersOverview());
+    }
+    if (req.method === "POST" && url.pathname === "/api/amazon-orders/import") {
+      const payload = await body(req, 5 * 1024 * 1024).catch(() => {
+        throw new FinanceServiceError("Ungültiger Amazon-Import (max. 5 MB)", 400);
+      }) as { content?: string; format?: "auto" | "csv" | "json"; filename?: string };
+      return json(res, 200, service.importAmazonOrdersPayload({
+        content: String(payload.content ?? ""),
+        format: payload.format,
+        filename: payload.filename
+      }));
+    }
     if (req.method === "PUT" && url.pathname === "/api/dashboard/review/merchant-alias") {
       const payload = await body(req, 4096).catch(() => {
         throw new FinanceServiceError("Ungültiger Händleralias", 400);

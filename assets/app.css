@@ -2003,3 +2003,11 @@ body.density-compact .newsletter-row-toggle{padding:10px 14px}
 }
 .ai-audit-row span,.backlog-group-row span{display:block;font-size:12px;color:var(--muted)}
 .backlog-group-row select{min-width:190px;max-width:260px}
+.amazon-import-body{display:grid;gap:10px}
+.amazon-import-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.amazon-import-row strong{display:block;font-size:13px}
+.amazon-import-row p{margin:3px 0 0;font-size:12px;color:var(--muted);max-width:620px}
+.amazon-file-label{cursor:pointer;white-space:nowrap}
+.amazon-import-tip{margin:0;padding:8px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line-soft);font-size:12px;color:var(--muted)}
+.amazon-match-btn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body[data-role="viewer"] .amazon-import-box{display:none!important}

@@ -211,6 +211,21 @@ export interface ReviewAiConfig {
 
 export type TransactionAiSuggestionStatus = "pending" | "auto_applied" | "accepted" | "rejected";
 
+export type AmazonOrderSource = "csv" | "json" | "email";
+
+export interface AmazonOrderRecord {
+  id: string;
+  orderId: string;
+  orderDate: string;
+  amountMinor: number;
+  currency: string;
+  items: string[];
+  summary: string;
+  source: AmazonOrderSource;
+  sourceRef: string | null;
+  importedAt: string;
+}
+
 export interface TransactionAiSuggestionRecord {
   lineId: string;
   fingerprint: string;

@@ -15,6 +15,12 @@ export interface ClassifiableTransaction {
   amountMinor: number;
   direction: "expense" | "income";
   accountLabel?: string;
+  amazonMatch?: {
+    orderId: string;
+    summary: string;
+    items: string[];
+    ambiguous: boolean;
+  };
 }
 
 export interface ClassifiableCategory {
@@ -56,12 +62,16 @@ export function buildTransactionFingerprint(tx: ClassifiableTransaction): string
     (tx.displayMerchant ?? "").trim().toLocaleLowerCase("de-DE"),
     tx.notes.trim().slice(0, 180).toLocaleLowerCase("de-DE"),
     tx.amountMinor,
-    tx.direction
+    tx.direction,
+    tx.amazonMatch && !tx.amazonMatch.ambiguous ? tx.amazonMatch.summary.trim().toLocaleLowerCase("de-DE") : ""
   ]);
   return createHash("sha256").update(payload).digest("hex").slice(0, 24);
 }
 
 export function effectiveTransactionMerchant(tx: ClassifiableTransaction): string {
+  if (tx.amazonMatch && !tx.amazonMatch.ambiguous && tx.amazonMatch.summary.trim()) {
+    return tx.amazonMatch.summary.trim();
+  }
   const paypal = extractPaypalMerchant(tx.merchant, tx.notes)
     ?? extractPaypalMerchant(tx.displayMerchant, tx.notes);
   if (paypal) return paypal;
@@ -197,7 +207,10 @@ function buildClassifierPrompt(
       amountEur: eur,
       merchant: sanitizeTextForAi(tx.merchant, 80),
       extractedMerchant: sanitizeTextForAi(extracted, 80),
-      notes: sanitizeTextForAi(tx.notes, 140)
+      notes: sanitizeTextForAi(tx.notes, 140),
+      ...(tx.amazonMatch && !tx.amazonMatch.ambiguous
+        ? { amazonOrderItems: tx.amazonMatch.items.slice(0, 6).map((item) => sanitizeTextForAi(item, 96)) }
+        : {})
     });
   });
 
@@ -210,7 +223,7 @@ function buildClassifierPrompt(
     "2. Konfidenz-Skala (0..100):",
     "   - 90..100 (HOCH — automatische Zuordnung möglich): Nur wenn Händler/Zweck völlig eindeutig ist (z. B. REWE/ALDI/Bäckerei -> Lebensmittel, Apotheke/Zahnarzt/Uniklinik/Labor -> Gesundheit, Deutsche Bahn/Tankstelle -> Mobilität, OpenAI/Grok/Spotify -> Software/Abos).",
     "   - 65..89 (MITTEL — Nutzer-Validierung): Plausible Kategorie, aber kleine Restunsicherheit (z. B. Drogerie, Hotel, Fachverlag, neue Online-Shops).",
-    "   - 0..64 (NIEDRIG — unklar): Wenn der Zweck mehrdeutig oder nicht sichtbar ist (z. B. Amazon ohne Artikelinfo, PayPal ohne Händlernamen, Private Gegenpartei, Bargeldabhebung). Setze bei Amazon/leerem PayPal/Privat NIEMALS >= 65!",
+    "   - 0..64 (NIEDRIG — unklar): Wenn der Zweck mehrdeutig oder nicht sichtbar ist (z. B. Amazon OHNE amazonOrderItems, PayPal ohne Händlernamen, Private Gegenpartei, Bargeldabhebung). Sind hingegen konkrete amazonOrderItems vorhanden, klassifiziere anhand der gekauften Artikel!",
     "3. payeeSuggestion: Optional ein kurzer, sauberer Händlername (max. 60 Zeichen), falls aus dem PayPal-Memo/Verwendungszweck klar erkennbar; sonst null.",
     "4. reason: Knapp auf Deutsch (1 kurzer Satz, max. 140 Zeichen), warum diese Kategorie/Konfidenz gewählt wurde.",
     "5. Gib für JEDE übergebene lineId genau einen Eintrag zurück.",

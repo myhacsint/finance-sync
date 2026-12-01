@@ -16,6 +16,7 @@ import type {
   RecurringExpenseOptimizationStatus,
   SyncState,
   NewsletterAnalysis,
+  AmazonOrderRecord,
   TransactionAiSuggestionRecord,
   TransactionAiSuggestionStatus
 } from "./types.js";
@@ -50,8 +51,31 @@ export class FinanceDatabase {
     migrateSchema(this.db, [
       { version: 1, name: "baseline-0.49", up: () => this.migrate() },
       { version: 2, name: "dkb-nonref-depot-identity", up: () => this.migrateNonrefDepotIdentity() },
-      { version: 3, name: "transaction-ai-suggestions", up: () => this.migrateTransactionAiSuggestions() }
+      { version: 3, name: "transaction-ai-suggestions", up: () => this.migrateTransactionAiSuggestions() },
+      { version: 4, name: "amazon-orders", up: () => this.migrateAmazonOrders() }
     ]);
+  }
+
+  private migrateAmazonOrders(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS amazon_orders (
+        id TEXT PRIMARY KEY,
+        order_id TEXT NOT NULL,
+        order_date TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'EUR',
+        items_json TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        source TEXT NOT NULL,
+        source_ref TEXT,
+        imported_at TEXT NOT NULL,
+        UNIQUE(order_id, amount_minor, order_date)
+      );
+      CREATE INDEX IF NOT EXISTS idx_amazon_orders_date
+        ON amazon_orders(order_date DESC);
+      CREATE INDEX IF NOT EXISTS idx_amazon_orders_source_ref
+        ON amazon_orders(source_ref);
+    `);
   }
 
   private migrateTransactionAiSuggestions(): void {
@@ -1307,6 +1331,96 @@ export class FinanceDatabase {
           WHERE line_id = ?
         `).run(status, updatedAt, lineId);
     return res.changes > 0;
+  }
+
+  upsertAmazonOrders(orders: AmazonOrderRecord[]): { inserted: number; updated: number; total: number } {
+    if (orders.length === 0) return { inserted: 0, updated: 0, total: this.countAmazonOrders() };
+    let inserted = 0;
+    let updated = 0;
+    this.atomic(() => {
+      const check = this.db.prepare(`
+        SELECT id FROM amazon_orders WHERE order_id = ? AND amount_minor = ? AND order_date = ?
+      `);
+      const insert = this.db.prepare(`
+        INSERT INTO amazon_orders(
+          id, order_id, order_date, amount_minor, currency,
+          items_json, summary, source, source_ref, imported_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(order_id, amount_minor, order_date) DO UPDATE SET
+          items_json=excluded.items_json,
+          summary=excluded.summary,
+          source=excluded.source,
+          source_ref=COALESCE(excluded.source_ref, amazon_orders.source_ref),
+          imported_at=excluded.imported_at
+      `);
+      for (const order of orders) {
+        const exists = check.get(order.orderId, order.amountMinor, order.orderDate);
+        insert.run(
+          order.id,
+          order.orderId,
+          order.orderDate,
+          Math.round(order.amountMinor),
+          (order.currency || "EUR").toUpperCase().slice(0, 6),
+          JSON.stringify(order.items.slice(0, 20)),
+          order.summary.slice(0, 220),
+          order.source,
+          order.sourceRef ?? null,
+          order.importedAt
+        );
+        if (exists) updated += 1;
+        else inserted += 1;
+      }
+    });
+    return { inserted, updated, total: this.countAmazonOrders() };
+  }
+
+  listAmazonOrders(options?: { sinceDate?: string; limit?: number }): AmazonOrderRecord[] {
+    const limit = Math.max(1, Math.min(5000, options?.limit ?? 1500));
+    const rows = options?.sinceDate
+      ? this.db.prepare(`
+          SELECT id, order_id AS orderId, order_date AS orderDate, amount_minor AS amountMinor,
+            currency, items_json AS itemsJson, summary, source, source_ref AS sourceRef,
+            imported_at AS importedAt
+          FROM amazon_orders
+          WHERE order_date >= ?
+          ORDER BY order_date DESC
+          LIMIT ?
+        `).all(options.sinceDate, limit)
+      : this.db.prepare(`
+          SELECT id, order_id AS orderId, order_date AS orderDate, amount_minor AS amountMinor,
+            currency, items_json AS itemsJson, summary, source, source_ref AS sourceRef,
+            imported_at AS importedAt
+          FROM amazon_orders
+          ORDER BY order_date DESC
+          LIMIT ?
+        `).all(limit);
+    return (rows as Array<{
+      id: string; orderId: string; orderDate: string; amountMinor: number; currency: string;
+      itemsJson: string; summary: string; source: AmazonOrderRecord["source"];
+      sourceRef: string | null; importedAt: string;
+    }>).map((row) => ({
+      id: row.id,
+      orderId: row.orderId,
+      orderDate: row.orderDate,
+      amountMinor: Number(row.amountMinor),
+      currency: row.currency,
+      items: (() => { try { const parsed = JSON.parse(row.itemsJson); return Array.isArray(parsed) ? parsed.map(String) : []; } catch { return []; } })(),
+      summary: row.summary,
+      source: row.source,
+      sourceRef: row.sourceRef,
+      importedAt: row.importedAt
+    }));
+  }
+
+  countAmazonOrders(): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS count FROM amazon_orders").get() as { count: number };
+    return Number(row?.count ?? 0);
+  }
+
+  hasAmazonOrderSourceRef(sourceRef: string): boolean {
+    const row = this.db.prepare("SELECT 1 AS found FROM amazon_orders WHERE source_ref = ? LIMIT 1").get(sourceRef) as { found?: number } | undefined;
+    return Boolean(row?.found);
   }
 
   close(): void {

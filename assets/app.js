@@ -170,6 +170,44 @@ function openAiReasonDrawer(lineId){
     footerHtml:'<button type="button" class="button secondary" data-fh-drawer-close="1">Schließen</button>'
   });
 }
+function openAmazonMatchDrawer(lineId){
+  const line=(currentReviewData?.uncategorized||[]).find(item=>item.id===lineId);
+  const amz=line?.amazonMatch;
+  if(!line||!amz||!window.FinanceDrawer)return;
+  const items=(amz.items||[]).map(item=>'<li>'+esc(item)+'</li>').join("");
+  const srcLabel={csv:"DSGVO CSV-Import",json:"JSON-Export",email:"Bestell-E-Mail (AgentMail)"}[amz.source]||amz.source;
+  const kindLabel=amz.matchKind==="order-id"?"Exakte Bestellnummer":(amz.ambiguous?"Betrag & Datum (mehrdeutig — bitte prüfen)":"Betrag & Datum (±10 Tage)");
+  window.FinanceDrawer.open({
+    kicker:"Amazon-Bestellabgleich · "+esc(amz.orderId),
+    title:amz.summary,
+    bodyHtml:
+      '<div class="fh-drawer-metric"><span>Buchung &amp; Bestelldatum</span><strong>'+money(line.amountMinor)+'</strong><small>Buchung '+esc(formatDate(line.date))+' · Bestellung '+esc(formatDate(amz.orderDate))+'</small></div>'+
+      '<dl class="fh-drawer-dl">'+
+        '<div><dt>Bestellnummer</dt><dd>'+esc(amz.orderId)+'</dd></div>'+
+        '<div><dt>Abgleich</dt><dd>'+esc(kindLabel)+'</dd></div>'+
+        '<div><dt>Quelle</dt><dd>'+esc(srcLabel)+'</dd></div>'+
+        '<div><dt>Status</dt><dd>'+(amz.ambiguous?'Manuell prüfen':'Eindeutig · KI-fähig')+'</dd></div>'+
+      '</dl>'+
+      (items?'<div class="fh-drawer-section"><h3>Artikel ('+amz.items.length+')</h3><ul>'+items+'</ul></div>':''),
+    footerHtml:'<button type="button" class="button secondary" data-fh-drawer-close="1">Schließen</button>'
+  });
+}
+async function importAmazonOrdersFile(input){
+  const file=input?.files?.[0];
+  if(!file)return;
+  if(file.size>5*1024*1024){msg("Datei ist größer als 5 MB.",true);input.value="";return;}
+  try{
+    msg("Amazon-Bestellungen werden lokal eingelesen …");
+    const content=await file.text();
+    const res=await call("/api/amazon-orders/import",{method:"POST",body:JSON.stringify({content,format:"auto",filename:file.name})});
+    input.value="";
+    await refresh(true);
+    msg("Amazon-Import abgeschlossen: "+res.parsed+" erkannt ("+res.inserted+" neu, "+res.updated+" aktualisiert · gesamt "+res.total+").");
+  }catch(error){
+    input.value="";
+    msg(error.message,true);
+  }
+}
 function openNewsletterDrawer(key){
   const group=newsletterGroups(currentNewsletterData).find(item=>item.key===key);
   if(!group||!window.FinanceDrawer)return;
@@ -238,7 +276,7 @@ window.FinanceCmdkProvider=()=>{
   }
   return extra;
 };
-registerUiActions({headerAction,activateAnalysisPosition,applyAnalysisFilters,applyDecisionLab,applyFireScenario,applyMerchantGroupCategory,applyNamedScenario,applyRecurringFilters,applyReviewBatchSuggestions,archiveStaleNewsletters,closeReviewMonth,compareNamedScenarios,confirmManual,confirmPension,confirmSutor,continueDkb,cycleTheme,deleteLifeEvent,deleteMerchantRule,discardPension,discardSutor,exportNow,filterExpenseCategories,importMilesMore,openAiReasonDrawer,openAllocationDrawer,openCmdk,openManual,openNewsletterDrawer,pensionFileSelected,preflightDkb,previewManual,previewMilesMore,previewPensionFire,reconcile,refresh,resetMilesMorePreview,saveLifeEvent,saveMerchantRule,saveNamedScenario,saveRecurringDecision,saveRecurringOptimization,saveReviewTransaction,setAnalysisView,setAssetArea,setCashflowMonths,setExpenseAccount,setExpenseCategory,setExpensePage,setExpensePeriod,setFireCategoryDetailPeriod,setLabView,setNewsletterGroupState,setNewsletterSearch,setNewsletterSource,setNewsletterState,setReviewFilter,setReviewMonths,setReviewSearch,setSpendingOffset,setWealthHistoryRange,shiftCashflow,shiftSpending,sutorFileSelected,syncSource,toggleAnalysisCategories,toggleAnalysisPosition,toggleAssetHoldings,toggleConfirmation,toggleDensity,toggleExpenseCategories,toggleExpenseSort,toggleFireCategoryDetail,toggleNewsletter,toggleNewsletterSignalsOnly,toggleRecurringCandidate,toggleSutorConfirmation,updateExpenseSearch,updatePensionField,uploadPension,uploadSutor});
+registerUiActions({headerAction,activateAnalysisPosition,applyAnalysisFilters,applyDecisionLab,applyFireScenario,applyMerchantGroupCategory,applyNamedScenario,applyRecurringFilters,applyReviewBatchSuggestions,archiveStaleNewsletters,closeReviewMonth,compareNamedScenarios,confirmManual,confirmPension,confirmSutor,continueDkb,cycleTheme,deleteLifeEvent,deleteMerchantRule,discardPension,discardSutor,exportNow,filterExpenseCategories,importAmazonOrdersFile,importMilesMore,openAiReasonDrawer,openAllocationDrawer,openAmazonMatchDrawer,openCmdk,openManual,openNewsletterDrawer,pensionFileSelected,preflightDkb,previewManual,previewMilesMore,previewPensionFire,reconcile,refresh,resetMilesMorePreview,saveLifeEvent,saveMerchantRule,saveNamedScenario,saveRecurringDecision,saveRecurringOptimization,saveReviewTransaction,setAnalysisView,setAssetArea,setCashflowMonths,setExpenseAccount,setExpenseCategory,setExpensePage,setExpensePeriod,setFireCategoryDetailPeriod,setLabView,setNewsletterGroupState,setNewsletterSearch,setNewsletterSource,setNewsletterState,setReviewFilter,setReviewMonths,setReviewSearch,setSpendingOffset,setWealthHistoryRange,shiftCashflow,shiftSpending,sutorFileSelected,syncSource,toggleAnalysisCategories,toggleAnalysisPosition,toggleAssetHoldings,toggleConfirmation,toggleDensity,toggleExpenseCategories,toggleExpenseSort,toggleFireCategoryDetail,toggleNewsletter,toggleNewsletterSignalsOnly,toggleRecurringCandidate,toggleSutorConfirmation,updateExpenseSearch,updatePensionField,uploadPension,uploadSutor});
 function esc(value){return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]))}
 function encoded(value){return encodeURIComponent(String(value))}
 function formatDate(value,withTime=false){
@@ -1500,7 +1538,7 @@ function reviewMatchesFilter(line){
   if(reviewFilter==="none"&&Boolean(line.suggestion&&line.suggestion.confidence!=="low"))return false;
   if(reviewSearch.trim()){
     const q=reviewSearch.trim().toLocaleLowerCase("de-DE");
-    const hay=[line.suggestedPayee||"",line.merchant||"",line.displayMerchant||"",line.notes||"",line.accountLabel||"",line.date||"",line.suggestion?.categoryLabel||"",line.aiReview?.reason||""].join(" ").toLocaleLowerCase("de-DE");
+    const hay=[line.suggestedPayee||"",line.merchant||"",line.displayMerchant||"",line.notes||"",line.accountLabel||"",line.date||"",line.suggestion?.categoryLabel||"",line.aiReview?.reason||"",line.amazonMatch?.summary||"",(line.amazonMatch?.items||[]).join(" ")].join(" ").toLocaleLowerCase("de-DE");
     if(!hay.includes(q))return false;
   }
   return true;
@@ -1570,7 +1608,8 @@ function renderReview(data){
       hintParts.push('KI: unklar ('+line.aiReview.confidence+' %) — bitte manuell prüfen');
     }
     const aiPill=line.aiReview?'<button type="button" class="ai-reason-btn signal-pill '+(line.aiReview.confidenceLevel==="high"?'signal-entry':line.aiReview.confidenceLevel==="medium"?'signal-near-entry':'signal-stale')+'" data-fh-click="openAiReasonDrawer(&quot;'+esc(line.id)+'&quot;)" title="KI-Begründung im Detailbereich anzeigen">KI · '+line.aiReview.confidence+' %</button>':'';
-    const hint=hintParts.length||aiPill?'<div class="review-hint-line">'+(hintParts.length?'<small class="review-suggestion-hint">'+esc(hintParts.join(' · '))+'</small>':'')+aiPill+'</div>':'';
+    const amazonPill=line.amazonMatch?'<button type="button" class="ai-reason-btn amazon-match-btn signal-pill '+(line.amazonMatch.ambiguous?'signal-target':'signal-near-entry')+'" data-fh-click="openAmazonMatchDrawer(&quot;'+esc(line.id)+'&quot;)" title="Bestellartikel im Detailbereich anzeigen">Amazon: '+esc(line.amazonMatch.summary)+'</button>':'';
+    const hint=hintParts.length||aiPill||amazonPill?'<div class="review-hint-line">'+(hintParts.length?'<small class="review-suggestion-hint">'+esc(hintParts.join(' · '))+'</small>':'')+amazonPill+aiPill+'</div>':'';
     return '<article class="review-booking"><div><strong>'+esc(line.suggestedPayee||line.merchant)+'</strong><span>'+esc(formatDate(line.date))+' · '+esc(line.accountLabel)+(line.notes?' · '+esc(line.notes):'')+'</span>'+hint+'</div><strong>'+(income?'+':'')+money(line.amountMinor)+'</strong><label>Actual-Kategorie<select id="review-category-'+fieldId+'" autocomplete="off">'+reviewCategoryOptions(cats,selectedCategory)+'</select></label><label>Händler bündeln als<input id="review-alias-'+fieldId+'" value="'+esc(aliasValue)+'" maxlength="80"></label><button class="button" id="review-save-'+fieldId+'" type="button" data-fh-click="saveReviewTransaction(&quot;'+esc(line.id)+'&quot;)">In Actual speichern</button></article>';
   };
   const allUncat=data.uncategorized||[];
@@ -1620,7 +1659,9 @@ function renderReview(data){
   }).join("")||'<div class="empty">Keine offenen Maßnahmen. Bestätige zuerst gestaltbare oder vermeidbare Ausgaben.</div>';
   const actions='<details class="work-section"><summary><span><strong>Maßnahmen</strong><small>Zweiter Schritt nach der Einordnung.</small></span><b>'+data.counts.optimizationsOpen+'</b>'+icons.chevron+'</summary><div class="work-section-body optimization-list">'+actionItems+'</div></details>';
   const management='<details class="management review-management"><summary>Prüfen verwalten</summary><div class="management-body">'+windowBar+closeBar+taxonomy+rulesBox+'</div></details>';
-  document.getElementById("dashboard").innerHTML=window.FinanceMonthCheck.tabs(false)+summary+batchBar+backlogGroups+bookings+aiAutoAudit+recurring+actions+management;
+  const amzSummary=data.amazonOrdersSummary||{totalOrders:0,matchedOpen:0};
+  const amazonImportBox=document.body.dataset.role!=="viewer"&&amazonCount>0?'<details class="work-section amazon-import-box"><summary><span><strong>Amazon-Bestellungen abgleichen</strong><small>'+amzSummary.totalOrders+' Bestellungen gespeichert · '+amzSummary.matchedOpen+' von '+amazonCount+' offenen Amazon-Buchungen zugeordnet</small></span><b>'+amzSummary.matchedOpen+'/'+amazonCount+'</b>'+icons.chevron+'</summary><div class="work-section-body amazon-import-body"><div class="amazon-import-row"><div><strong>CSV oder JSON importieren</strong><p>Offizieller Amazon DSGVO-Export (<code>Retail.OrderHistory.1.csv</code>) oder <code>amazon-orders</code> JSON — wird lokal gegen Betrag &amp; Datum gematcht und für die KI freigeschaltet.</p></div><label class="button secondary amazon-file-label">Datei wählen (.csv / .json)<input id="amazon-orders-file" type="file" accept=".csv,.json,text/csv,application/json" data-fh-change="importAmazonOrdersFile(this)" hidden></label></div><p class="amazon-import-tip">Tipp für künftige Bestellungen: Amazon-Bestellbestätigungen per Mail-Regel an dein AgentMail-Postfach weiterleiten — der tägliche 06:45-Lauf ordnet Artikel &amp; Kategorie dann vollautomatisch zu.</p></div></details>':'';
+  document.getElementById("dashboard").innerHTML=window.FinanceMonthCheck.tabs(false)+summary+batchBar+amazonImportBox+backlogGroups+bookings+aiAutoAudit+recurring+actions+management;
   document.getElementById("dashboard").setAttribute("aria-busy","false");
   latestBadges={...(latestBadges||{}),reviewUncategorized:data.counts.uncategorized,reviewSuggestedHigh:highSuggestedCount,reviewAiSuggested:aiSuggestedCount};
   applyNavBadges(latestBadges);

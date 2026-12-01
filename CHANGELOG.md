@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.60.0 - 2026-12-01
+
+- Added local Amazon order matcher (SQLite v4 `amazon_orders`, `src/amazon-orders.ts`) supporting official Amazon GDPR `Retail.OrderHistory.*.csv`, `alexdlaird/amazon-orders` JSON exports, and deterministic passive AgentMail order-confirmation parsing (`src/amazon-email-worker.ts`).
+- Matched unambiguous Amazon orders unlock concrete product titles in `#/review` (with Detail-Drawer + CSV/JSON upload box) and automatically feed into the Codex AI transaction classifier (`src/codex-transaction-classifier.ts`), while unmatched or ambiguous Amazon bookings remain strictly capped at manual review.
+
 ## 0.59.3 - 2026-12-01
 
 - Wrapped Actual Budget batch review writes in `batchBudgetUpdates` (drastically faster bulk categorization) and added an automatic retry on `api.sync()` for transient keep-alive socket resets (`network-failure`).

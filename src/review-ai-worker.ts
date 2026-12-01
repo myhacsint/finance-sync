@@ -10,6 +10,7 @@ import {
 } from "./codex-transaction-classifier.js";
 import { readActualSpendingRange, reviewWindowSelection } from "./dashboard-spending.js";
 import { updateActualReviewTransactionsBatch } from "./dashboard-review.js";
+import { matchAmazonOrdersToSpendingLines } from "./amazon-orders.js";
 
 export interface ReviewAiWorkerOptions {
   months?: number;
@@ -64,6 +65,7 @@ async function fetchReviewFromHub(
       direction?: "expense" | "income";
       accountLabel?: string;
       suggestion?: { confidence?: string; source?: string };
+      amazonMatch?: { orderId: string; summary: string; items: string[]; ambiguous: boolean };
     }>;
     categories?: ClassifiableCategory[];
   };
@@ -77,7 +79,8 @@ async function fetchReviewFromHub(
       amountMinor: item.amountMinor,
       direction: item.direction === "income" ? "income" : "expense",
       accountLabel: item.accountLabel,
-      suggestion: item.suggestion
+      suggestion: item.suggestion,
+      amazonMatch: item.amazonMatch
     })),
     categories: data.categories ?? []
   };
@@ -126,10 +129,10 @@ export async function runReviewAiWorker(
         reviewData = await fetchReviewFromHub(hubUrl, adminToken, months);
         viaHub = true;
       } catch {
-        reviewData = await fetchDirectFromActual(config, months);
+        reviewData = await fetchDirectFromActual(config, months, db);
       }
     } else {
-      reviewData = await fetchDirectFromActual(config, months);
+      reviewData = await fetchDirectFromActual(config, months, db);
     }
 
     const pending: ClassifiableTransaction[] = [];
@@ -233,7 +236,8 @@ export async function runReviewAiWorker(
 
 async function fetchDirectFromActual(
   config: ReturnType<typeof loadConfig>,
-  months: number
+  months: number,
+  db: FinanceDatabase
 ): Promise<ReviewFetchResult> {
   if (!config.actual?.enabled) throw new Error("Actual ist deaktiviert");
   const window = reviewWindowSelection(new Date(), config.timezone, months);
@@ -244,8 +248,12 @@ async function fetchDirectFromActual(
     new Date(),
     { mode: "review" }
   );
+  const matched = matchAmazonOrdersToSpendingLines(
+    range.lines.filter((l) => !l.categorized),
+    db.listAmazonOrders({ limit: 2500 })
+  );
   return {
-    uncategorized: range.lines.filter((l) => !l.categorized).map((item) => ({
+    uncategorized: matched.map((item) => ({
       lineId: item.id,
       date: item.date,
       merchant: item.merchant,
@@ -254,7 +262,8 @@ async function fetchDirectFromActual(
       amountMinor: item.amountMinor,
       direction: item.direction === "income" ? "income" : "expense",
       accountLabel: item.accountLabel,
-      suggestion: item.suggestion
+      suggestion: item.suggestion,
+      amazonMatch: item.amazonMatch
     })),
     categories: range.catalog.map(({ key, name, group, isIncome }) => ({
       key, name, group, isIncome

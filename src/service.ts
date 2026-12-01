@@ -120,6 +120,11 @@ import {
   updateActualReviewTransactionsBatch,
   type DashboardReview
 } from "./dashboard-review.js";
+import {
+  matchAmazonOrdersToSpendingLines,
+  parseAmazonOrdersCsv,
+  parseAmazonOrdersJson
+} from "./amazon-orders.js";
 import { resolveFireAssumptions, type FireAssumptions } from "./fire-assumptions.js";
 import type { PensionPreviewSummary } from "./pension-document-types.js";
 import {
@@ -1062,6 +1067,10 @@ export class FinanceService {
     merchantRules: Array<{ pattern: string; label: string; deletable: boolean }>;
     monthCloses: ReturnType<FinanceDatabase["listMonthCloses"]>;
     aiAutoApplied: ReturnType<FinanceDatabase["listTransactionAiSuggestions"]>;
+    amazonOrdersSummary: {
+      totalOrders: number;
+      matchedOpen: number;
+    };
     reviewAiConfig: {
       enabled: boolean;
       autoApplyMinConfidence: number;
@@ -1100,10 +1109,20 @@ export class FinanceService {
     const aiAutoApplied = typeof this.db.listTransactionAiSuggestions === "function"
       ? this.db.listTransactionAiSuggestions({ statuses: ["auto_applied"], limit: 25 })
       : [];
-    const uncategorized = mergeAiSuggestions(
-      applyMerchantAliases(snapshot.value.lines, aliases),
-      pendingAi
+    const amazonOrders = typeof this.db.listAmazonOrders === "function"
+      ? this.db.listAmazonOrders({ limit: 2500 })
+      : [];
+    const totalAmazonOrders = typeof this.db.countAmazonOrders === "function"
+      ? this.db.countAmazonOrders()
+      : amazonOrders.length;
+    const uncategorized = matchAmazonOrdersToSpendingLines(
+      mergeAiSuggestions(
+        applyMerchantAliases(snapshot.value.lines, aliases),
+        pendingAi
+      ),
+      amazonOrders
     );
+    const matchedOpen = uncategorized.filter((line) => !line.categorized && Boolean(line.amazonMatch)).length;
     const recurring = await this.getDashboardRecurringExpenses(force, { review: "moeglich" });
     const optimizations = await this.getDashboardRecurringExpenseOptimizations(force);
     const optimizationsOpen = optimizations.items.filter((item) =>
@@ -1127,6 +1146,10 @@ export class FinanceService {
       merchantRules: this.listMerchantRuleBook(),
       monthCloses: this.db.listMonthCloses(),
       aiAutoApplied,
+      amazonOrdersSummary: {
+        totalOrders: totalAmazonOrders,
+        matchedOpen
+      },
       reviewAiConfig: {
         enabled: Boolean(this.config.reviewAi?.enabled),
         autoApplyMinConfidence: this.config.reviewAi?.autoApplyMinConfidence ?? 90,
@@ -1263,6 +1286,47 @@ export class FinanceService {
     this.invalidateReviewCaches();
     const fresh = await this.getDashboardReview(true);
     return { ...fresh, batchApplied: result.updated };
+  }
+
+  getAmazonOrdersOverview(): {
+    total: number;
+    bySource: Record<string, number>;
+    recent: ReturnType<FinanceDatabase["listAmazonOrders"]>;
+  } {
+    const recent = this.db.listAmazonOrders({ limit: 50 });
+    const all = this.db.listAmazonOrders({ limit: 2500 });
+    const bySource: Record<string, number> = { csv: 0, json: 0, email: 0 };
+    for (const o of all) bySource[o.source] = (bySource[o.source] ?? 0) + 1;
+    return { total: this.db.countAmazonOrders(), bySource, recent };
+  }
+
+  importAmazonOrdersPayload(payload: {
+    content: string;
+    format?: "auto" | "csv" | "json";
+    filename?: string;
+  }): { parsed: number; inserted: number; updated: number; total: number } {
+    const text = String(payload.content ?? "").trim();
+    if (!text) throw new FinanceServiceError("Import-Datei ist leer", 400);
+    const fmt = payload.format && payload.format !== "auto"
+      ? payload.format
+      : (text.startsWith("[") || text.startsWith("{") || /\.json$/i.test(payload.filename ?? "") ? "json" : "csv");
+    let orders;
+    try {
+      orders = fmt === "json"
+        ? parseAmazonOrdersJson(text, { sourceRef: payload.filename?.slice(0, 120) || "manual-json" })
+        : parseAmazonOrdersCsv(text, { sourceRef: payload.filename?.slice(0, 120) || "manual-csv" });
+    } catch (error) {
+      throw new FinanceServiceError(
+        error instanceof Error ? error.message : "Amazon-Export konnte nicht gelesen werden",
+        400
+      );
+    }
+    if (orders.length === 0) {
+      throw new FinanceServiceError("Keine gültigen Amazon-Bestellungen in der Datei gefunden", 400);
+    }
+    const result = this.db.upsertAmazonOrders(orders);
+    this.invalidateReviewCaches();
+    return { parsed: orders.length, ...result };
   }
 
   async applyMerchantAlias(fromKey: string, toLabel: string): Promise<{ fromKey: string; toLabel: string }> {
