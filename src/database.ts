@@ -1348,8 +1348,8 @@ export class FinanceDatabase {
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(order_id, amount_minor, order_date) DO UPDATE SET
-          items_json=excluded.items_json,
-          summary=excluded.summary,
+          items_json=CASE WHEN excluded.items_json != '[]' THEN excluded.items_json ELSE amazon_orders.items_json END,
+          summary=CASE WHEN excluded.summary != 'Amazon-Bestellung' THEN excluded.summary ELSE amazon_orders.summary END,
           source=excluded.source,
           source_ref=COALESCE(excluded.source_ref, amazon_orders.source_ref),
           imported_at=excluded.imported_at

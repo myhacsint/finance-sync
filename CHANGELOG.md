@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.60.1 - 2026-12-02
+
+- Extract Amazon order IDs (`NNN-NNNNNNN-NNNNNNN`) from raw Actual Budget notes before numeric masking (`src/dashboard-spending.ts`), enabling exact `order-id` matching even across split shipments and partial bank debits.
+- Expanded `parseAmazonOrdersCsv` column detection (`items`, `description`, `item description`, `item titles`, semicolon/newline multi-item cells) and preserved non-empty item lists on conflict upserts.
+
 ## 0.60.0 - 2026-12-01
 
 - Added local Amazon order matcher (SQLite v4 `amazon_orders`, `src/amazon-orders.ts`) supporting official Amazon GDPR `Retail.OrderHistory.*.csv`, `alexdlaird/amazon-orders` JSON exports, and deterministic passive AgentMail order-confirmation parsing (`src/amazon-email-worker.ts`).

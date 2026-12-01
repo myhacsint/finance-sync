@@ -182,3 +182,33 @@ test("DB v4 speichert Amazon-Bestellungen idempotent inkl. sourceRef-Prüfung", 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("amazonOrderId vor Maskierung matcht auch Teilabbuchungen exakt und erkennt items/description-Spalten", () => {
+  const csv = [
+    "order id,items,date,total",
+    '305-4311699-5733937,"Testartikel Eins; Testartikel Zwei",2026-11-23,29.27'
+  ].join("\n");
+  const orders = parseAmazonOrdersCsv(csv);
+  assert.equal(orders.length, 1);
+  assert.deepEqual(orders[0].items, ["Testartikel Eins", "Testartikel Zwei"]);
+
+  const splitLine: SpendingLine = {
+    id: "l-split",
+    date: "2026-11-25",
+    merchantKey: "m-amz",
+    merchant: "Amazon Payments Europe",
+    notes: "305-••••-•••• AMZN Mktp DE",
+    amazonOrderId: "305-4311699-5733937",
+    accountKey: "acc-1",
+    accountLabel: "DKB Giro",
+    categoryKey: "uncategorized",
+    categoryLabel: "Ohne Kategorie",
+    categorized: false,
+    amountMinor: 2299,
+    direction: "expense"
+  };
+  const matched = matchAmazonOrdersToSpendingLines([splitLine], orders);
+  assert.equal(matched[0].amazonMatch?.matchKind, "order-id");
+  assert.equal(matched[0].amazonMatch?.ambiguous, false);
+  assert.equal(matched[0].amazonMatch?.summary, "Testartikel Eins + Testartikel Zwei");
+});

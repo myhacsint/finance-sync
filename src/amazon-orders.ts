@@ -154,12 +154,16 @@ export function parseAmazonOrdersCsv(
   const idxOrderId = findHeaderIndex(headers, ["Order ID", "Order Number", "Bestellnummer", "order_number", "orderId"]);
   const idxOrderDate = findHeaderIndex(headers, ["Order Date", "Bestelldatum", "Order Placed Date", "order_placed_date", "Date", "Datum"]);
   const idxShipDate = findHeaderIndex(headers, ["Ship Date", "Shipment Date", "Versanddatum"]);
-  const idxTotalOwed = findHeaderIndex(headers, ["Total Owed", "Grand Total", "Gesamtbetrag", "Endsumme", "Total", "Betrag", "grand_total"]);
-  const idxUnitPrice = findHeaderIndex(headers, ["Unit Price", "Item Subtotal", "Einzelpreis"]);
+  const idxTotalOwed = findHeaderIndex(headers, ["Total Owed", "Grand Total", "Gesamtbetrag", "Endsumme", "Total", "Item Total", "Betrag", "grand_total", "Price"]);
+  const idxUnitPrice = findHeaderIndex(headers, ["Unit Price", "Item Subtotal", "Einzelpreis", "Price"]);
   const idxUnitTax = findHeaderIndex(headers, ["Unit Price Tax", "Item Subtotal Tax", "Steuer"]);
   const idxShipping = findHeaderIndex(headers, ["Shipping Charge", "Versandkosten"]);
   const idxDiscount = findHeaderIndex(headers, ["Total Discounts", "Rabatt"]);
-  const idxProduct = findHeaderIndex(headers, ["Product Name", "Title", "Artikelname", "Artikel", "Produkt", "Item Name"]);
+  const idxProduct = findHeaderIndex(headers, [
+    "Product Name", "Item Description", "Product Description", "Item Titles",
+    "Description", "Title", "Artikelname", "Artikelbeschreibung", "Produktname",
+    "Bezeichnung", "Item Name", "Artikel", "Produkt", "Items", "Item(s)"
+  ]);
   const idxCurrency = findHeaderIndex(headers, ["Currency", "Währung"]);
   const idxStatus = findHeaderIndex(headers, ["Order Status", "Status", "Bestellstatus"]);
 
@@ -191,7 +195,11 @@ export function parseAmazonOrdersCsv(
 
     const shipDate = idxShipDate >= 0 ? parseOrderDateIso(r[idxShipDate]) : null;
     const currency = (idxCurrency >= 0 ? (r[idxCurrency] ?? "").trim() : "") || "EUR";
-    const product = idxProduct >= 0 ? cleanAmazonItemTitle(r[idxProduct] ?? "") : "";
+    const rawProductCell = idxProduct >= 0 ? String(r[idxProduct] ?? "") : "";
+    const products = rawProductCell
+      .split(/[;\r\n]+/)
+      .map(cleanAmazonItemTitle)
+      .filter((title) => title.length >= 2 && !/^\d+$/.test(title));
 
     let rowMinor = idxTotalOwed >= 0 ? parseMoneyMinor(r[idxTotalOwed]) : null;
     if (rowMinor === null && idxUnitPrice >= 0) {
@@ -212,12 +220,12 @@ export function parseAmazonOrdersCsv(
       shipBuckets: new Map()
     };
     group.totalMinor += rowMinor;
-    if (product) group.items.push(product);
+    for (const p of products) group.items.push(p);
 
     const bucketKey = shipDate || orderDate;
     const bucket = group.shipBuckets.get(bucketKey) ?? { shipDate: bucketKey, amountMinor: 0, items: [] };
     bucket.amountMinor += rowMinor;
-    if (product) bucket.items.push(product);
+    for (const p of products) bucket.items.push(p);
     group.shipBuckets.set(bucketKey, bucket);
 
     byOrder.set(orderId, group);
@@ -441,12 +449,14 @@ export function matchAmazonOrdersToSpendingLines(
   return lines.map((line) => {
     if (!isAmazonSpendingLine(line)) return line;
     const absMinor = Math.abs(Math.round(line.amountMinor));
-    const memoOrderId = AMAZON_ORDER_ID_PATTERN.exec(line.notes ?? "")?.[1];
+    const memoOrderId = line.amazonOrderId ?? AMAZON_ORDER_ID_PATTERN.exec(line.notes ?? "")?.[1];
 
     if (memoOrderId) {
       const idMatches = byOrderId.get(memoOrderId);
       if (idMatches && idMatches.length > 0) {
-        const best = idMatches.find((o) => o.amountMinor === absMinor) ?? idMatches[0];
+        const exactAmt = idMatches.find((o) => o.amountMinor === absMinor && o.items.length > 0)
+          ?? idMatches.find((o) => o.amountMinor === absMinor);
+        const best = exactAmt ?? idMatches.find((o) => o.items.length > 0) ?? idMatches[0];
         return {
           ...line,
           amazonMatch: {

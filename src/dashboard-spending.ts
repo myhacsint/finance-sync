@@ -98,6 +98,7 @@ export interface SpendingLine {
     status: string;
     analyzedAt: string;
   };
+  amazonOrderId?: string;
   amazonMatch?: {
     orderId: string;
     orderDate: string;
@@ -508,6 +509,7 @@ function normalizeLine(
       ?? parent.imported_payee;
     const rawNotes = transaction.notes ?? parent.notes;
     const extractedPaypal = extractPaypalMerchant(rawPayee, rawNotes);
+    const amazonOrderId = /\b(\d{3}-\d{7}-\d{7})\b/.exec(String(rawNotes ?? ""))?.[1];
     const displayMerchant = safeLabel(
       rawPayee ?? rawNotes,
       direction === "income" ? "Unbekannte Einnahme" : "Unbekannter Händler"
@@ -521,6 +523,7 @@ function normalizeLine(
       merchant,
       displayMerchant,
       ...(suggestedPayee ? { suggestedPayee } : {}),
+      ...(amazonOrderId ? { amazonOrderId } : {}),
       notes: safeLabel(rawNotes, ""),
       accountKey: account.key,
       accountLabel: account.label,
