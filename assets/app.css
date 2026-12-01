@@ -1876,6 +1876,8 @@ body.density-compact .newsletter-row-toggle{padding:10px 14px}
   body.density-compact .expense-pane{padding:14px 14px}
   .overview-action-strip{grid-template-columns:minmax(0,1fr)}
   .overview-action-strip .overview-action{grid-template-columns:auto minmax(0,1fr);gap:8px 12px}
+  .overview-action-strip .overview-action strong,
+  .overview-action-strip .overview-action p{white-space:normal;overflow-wrap:anywhere}
   .overview-action-strip .overview-action .text-action{grid-column:1 / -1;justify-self:start;min-height:34px;padding:2px 0}
 }
 

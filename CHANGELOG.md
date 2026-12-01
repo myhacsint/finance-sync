@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.59.2 - 2026-12-01
+
+- Fixed mobile `white-space: nowrap` override on `.overview-action-strip` descriptions so `#/overview` stays zero-overflow on narrow viewports.
+
 ## 0.59.1 - 2026-12-01
 
 - Fixed mobile horizontal overflow (`scrollWidth`) on `#/overview` action strip and allocation rows.
