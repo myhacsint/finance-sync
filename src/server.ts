@@ -69,6 +69,8 @@ const financeHubMonthCheck = readFileSync(new URL("../assets/month-check.js", im
 const financeHubSavedViews = readFileSync(new URL("../assets/saved-views.js", import.meta.url));
 const financeHubCard = readFileSync(new URL("../assets/card-upload.js", import.meta.url));
 const financeHubPaymentPaths = readFileSync(new URL("../assets/payment-paths.js", import.meta.url));
+const financeHubShell = readFileSync(new URL("../assets/shell-enhancements.js", import.meta.url));
+const financeHubMonthClose = readFileSync(new URL("../assets/month-close.js", import.meta.url));
 const financeHubStyles = readFileSync(new URL("../assets/app.css", import.meta.url));
 
 const securityHeaders = {
@@ -287,6 +289,14 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/assets/payment-paths.js") {
       res.writeHead(200, {"content-type":"text/javascript; charset=utf-8","cache-control":"public, max-age=31536000, immutable","x-content-type-options":"nosniff"});
       return res.end(financeHubPaymentPaths);
+    }
+    if (req.method === "GET" && url.pathname === "/assets/shell-enhancements.js") {
+      res.writeHead(200, {"content-type":"text/javascript; charset=utf-8","cache-control":"public, max-age=31536000, immutable","x-content-type-options":"nosniff"});
+      return res.end(financeHubShell);
+    }
+    if (req.method === "GET" && url.pathname === "/assets/month-close.js") {
+      res.writeHead(200, {"content-type":"text/javascript; charset=utf-8","cache-control":"public, max-age=31536000, immutable","x-content-type-options":"nosniff"});
+      return res.end(financeHubMonthClose);
     }
     if (req.method === "GET" && url.pathname === "/assets/card-upload.js") {
       res.writeHead(200, {"content-type":"text/javascript; charset=utf-8","cache-control":"public, max-age=31536000, immutable","x-content-type-options":"nosniff"});

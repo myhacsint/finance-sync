@@ -200,12 +200,40 @@ export interface PhysicalAssetConfig {
   valuations: PhysicalAssetValuationConfig[];
 }
 
+export interface ReviewAiConfig {
+  enabled?: boolean;
+  autoApplyMinConfidence?: number;
+  autoApplyMaxAmountMinor?: number;
+  model?: string;
+  fallbackModel?: string;
+  reasoningEffort?: string;
+}
+
+export type TransactionAiSuggestionStatus = "pending" | "auto_applied" | "accepted" | "rejected";
+
+export interface TransactionAiSuggestionRecord {
+  lineId: string;
+  fingerprint: string;
+  categoryKey: string | null;
+  categoryLabel: string | null;
+  payeeSuggestion: string | null;
+  confidence: number;
+  confidenceLevel: "high" | "medium" | "low";
+  reason: string;
+  model: string;
+  status: TransactionAiSuggestionStatus;
+  analyzedAt: string;
+  autoAppliedAt: string | null;
+  updatedAt: string;
+}
+
 export interface AppConfig {
   port: number;
   publicBaseUrl?: string;
   timezone: string;
   sources: SourceConfig[];
   physicalAssets?: PhysicalAssetConfig[];
+  reviewAi?: ReviewAiConfig;
   actual?: {
     enabled: boolean;
     serverUrl: string;

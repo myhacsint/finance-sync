@@ -436,3 +436,24 @@ test("UI enthält keine CSP-blockierten Inline-Event-Handler und bindet neue Sig
   assert.match(stylesheetSource, /\.newsletter-toolbar input\[type="search"\]/);
   assert.match(stylesheetSource, /body\[data-role="viewer"\] \.newsletter-actions/);
 });
+
+test("v0.59.0 Shell-Module, gruppierte Navigation, Kompaktmodus, Drawer, ⌘K, Monatsabschluss und KI-Review sind syntaktisch und CSP-konform", () => {
+  const shellSource = readFileSync(new URL("../assets/shell-enhancements.js", import.meta.url), "utf8");
+  const monthCloseSource = readFileSync(new URL("../assets/month-close.js", import.meta.url), "utf8");
+  assert.doesNotThrow(() => new Function(shellSource));
+  assert.doesNotThrow(() => new Function(monthCloseSource));
+  assert.doesNotMatch(shellSource, /\son(?:click|change|input|search|blur|submit|keydown)=/i);
+  assert.doesNotMatch(monthCloseSource, /\son(?:click|change|input|search|blur|submit|keydown)=/i);
+  const html = renderShell("https://finance.local:8080");
+  assert.match(html, /class="density-compact"/);
+  assert.match(html, /\/assets\/shell-enhancements\.js\?v=[a-f0-9]{16}/);
+  assert.match(html, /\/assets\/month-close\.js\?v=[a-f0-9]{16}/);
+  assert.match(html, /openCmdk\(\)/);
+  assert.match(clientSource, /group:"Fokus"/);
+  assert.match(clientSource, /group:"Geld & Portfolio"/);
+  assert.match(clientSource, /label:"Cashflow"/);
+  assert.match(clientSource, /label:"Monatsabschluss"/);
+  assert.match(clientSource, /openNewsletterDrawer/);
+  assert.match(clientSource, /openAiReasonDrawer/);
+  assert.match(clientSource, /applyMerchantGroupCategory/);
+});

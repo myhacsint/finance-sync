@@ -70,10 +70,13 @@ export type ActualSpendingApiLoader = () => Promise<ActualSpendingApi>;
 export interface ReviewCategorySuggestion {
   categoryKey: string;
   categoryLabel: string;
-  confidence: "high" | "medium";
+  confidence: "high" | "medium" | "low";
+  confidenceScore?: number;
   matchCount: number;
   totalCount: number;
-  source: "history" | "paypal-memo";
+  source: "history" | "paypal-memo" | "ai";
+  reason?: string;
+  model?: string;
 }
 
 export interface SpendingLine {
@@ -84,6 +87,17 @@ export interface SpendingLine {
   displayMerchant?: string;
   suggestedPayee?: string;
   suggestion?: ReviewCategorySuggestion;
+  aiReview?: {
+    categoryKey: string | null;
+    categoryLabel: string | null;
+    payeeSuggestion: string | null;
+    confidence: number;
+    confidenceLevel: "high" | "medium" | "low";
+    reason: string;
+    model: string;
+    status: string;
+    analyzedAt: string;
+  };
   notes: string;
   accountKey: string;
   accountLabel: string;

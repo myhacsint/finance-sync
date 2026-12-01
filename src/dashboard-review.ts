@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RecurringExpenseDecision } from "./types.js";
+import type { RecurringExpenseDecision, TransactionAiSuggestionRecord } from "./types.js";
 import type { SpendingLine } from "./dashboard-spending.js";
 
 export const REVIEW_TAXONOMY: RecurringExpenseDecision[] = [
@@ -41,6 +41,8 @@ export interface DashboardReview {
     uncategorizedExpenses: number;
     uncategorizedIncome: number;
     suggestedHigh?: number;
+    aiSuggested?: number;
+    aiAutoAppliedRecent?: number;
     recurringOpen: number;
     optimizationsOpen: number;
     open: number;
@@ -103,12 +105,57 @@ export function applyMerchantAliases(
   });
 }
 
-export function buildDashboardReview(input: DashboardReviewInput): DashboardReview {
+export function mergeAiSuggestions(
+  lines: SpendingLine[],
+  aiRecords: TransactionAiSuggestionRecord[]
+): SpendingLine[] {
+  if (aiRecords.length === 0) return lines;
+  const byLine = new Map(aiRecords.map((rec) => [rec.lineId, rec]));
+  return lines.map((line) => {
+    const ai = byLine.get(line.id);
+    if (!ai) return line;
+    const aiReview = {
+      categoryKey: ai.categoryKey,
+      categoryLabel: ai.categoryLabel,
+      payeeSuggestion: ai.payeeSuggestion,
+      confidence: ai.confidence,
+      confidenceLevel: ai.confidenceLevel,
+      reason: ai.reason,
+      model: ai.model,
+      status: ai.status,
+      analyzedAt: ai.analyzedAt
+    };
+    const keepExisting = line.suggestion && line.suggestion.confidence === "high" && line.suggestion.source !== "ai";
+    const nextSuggestedPayee = line.suggestedPayee || ai.payeeSuggestion || undefined;
+    if (keepExisting || !ai.categoryKey || !ai.categoryLabel) {
+      return { ...line, suggestedPayee: nextSuggestedPayee, aiReview };
+    }
+    return {
+      ...line,
+      suggestedPayee: nextSuggestedPayee,
+      aiReview,
+      suggestion: {
+        categoryKey: ai.categoryKey,
+        categoryLabel: ai.categoryLabel,
+        confidence: ai.confidenceLevel,
+        confidenceScore: ai.confidence,
+        matchCount: 1,
+        totalCount: 1,
+        source: "ai",
+        reason: ai.reason,
+        model: ai.model
+      }
+    };
+  });
+}
+
+export function buildDashboardReview(input: DashboardReviewInput & { aiAutoAppliedRecent?: number }): DashboardReview {
   const taxonomy = input.taxonomy ?? REVIEW_TAXONOMY;
   const uncategorized = input.uncategorized.filter((item) => !item.categorized);
   const uncategorizedExpenses = uncategorized.filter((item) => item.direction !== "income");
   const uncategorizedIncome = uncategorized.filter((item) => item.direction === "income");
   const suggestedHigh = uncategorized.filter((item) => item.suggestion?.confidence === "high").length;
+  const aiSuggested = uncategorized.filter((item) => item.suggestion?.source === "ai" && item.suggestion.confidence !== "low").length;
   return {
     generatedAt: input.generatedAt,
     taxonomy,
@@ -118,6 +165,8 @@ export function buildDashboardReview(input: DashboardReviewInput): DashboardRevi
       uncategorizedExpenses: uncategorizedExpenses.length,
       uncategorizedIncome: uncategorizedIncome.length,
       suggestedHigh,
+      aiSuggested,
+      aiAutoAppliedRecent: input.aiAutoAppliedRecent ?? 0,
       recurringOpen: input.recurringOpen,
       optimizationsOpen: input.optimizationsOpen,
       open: uncategorized.length + input.recurringOpen + input.optimizationsOpen

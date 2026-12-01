@@ -14,8 +14,10 @@ import type {
   RecurringExpenseOptimizationPriority,
   RecurringExpenseOptimizationRecord,
   RecurringExpenseOptimizationStatus,
-  SyncState
-  , NewsletterAnalysis
+  SyncState,
+  NewsletterAnalysis,
+  TransactionAiSuggestionRecord,
+  TransactionAiSuggestionStatus
 } from "./types.js";
 import type { ConfirmedPensionRevision } from "./pension-revisions.js";
 import { migrateSchema } from "./schema-migrations.js";
@@ -47,8 +49,31 @@ export class FinanceDatabase {
     this.db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     migrateSchema(this.db, [
       { version: 1, name: "baseline-0.49", up: () => this.migrate() },
-      { version: 2, name: "dkb-nonref-depot-identity", up: () => this.migrateNonrefDepotIdentity() }
+      { version: 2, name: "dkb-nonref-depot-identity", up: () => this.migrateNonrefDepotIdentity() },
+      { version: 3, name: "transaction-ai-suggestions", up: () => this.migrateTransactionAiSuggestions() }
     ]);
+  }
+
+  private migrateTransactionAiSuggestions(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS transaction_ai_suggestions (
+        line_id TEXT PRIMARY KEY,
+        fingerprint TEXT NOT NULL,
+        category_key TEXT,
+        category_label TEXT,
+        payee_suggestion TEXT,
+        confidence INTEGER NOT NULL,
+        confidence_level TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        model TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        analyzed_at TEXT NOT NULL,
+        auto_applied_at TEXT,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_tx_ai_status
+        ON transaction_ai_suggestions(status, analyzed_at DESC);
+    `);
   }
 
   /**
@@ -1181,6 +1206,107 @@ export class FinanceDatabase {
   deleteNamedScenario(id: string): boolean {
     const result = this.db.prepare(`DELETE FROM named_scenarios WHERE id = ?`).run(id);
     return result.changes > 0;
+  }
+
+  saveTransactionAiSuggestion(record: TransactionAiSuggestionRecord): TransactionAiSuggestionRecord {
+    this.db.prepare(`
+      INSERT INTO transaction_ai_suggestions(
+        line_id, fingerprint, category_key, category_label, payee_suggestion,
+        confidence, confidence_level, reason, model, status,
+        analyzed_at, auto_applied_at, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(line_id) DO UPDATE SET
+        fingerprint=excluded.fingerprint,
+        category_key=excluded.category_key,
+        category_label=excluded.category_label,
+        payee_suggestion=excluded.payee_suggestion,
+        confidence=excluded.confidence,
+        confidence_level=excluded.confidence_level,
+        reason=excluded.reason,
+        model=excluded.model,
+        status=excluded.status,
+        analyzed_at=excluded.analyzed_at,
+        auto_applied_at=excluded.auto_applied_at,
+        updated_at=excluded.updated_at
+    `).run(
+      record.lineId,
+      record.fingerprint,
+      record.categoryKey,
+      record.categoryLabel,
+      record.payeeSuggestion,
+      Math.max(0, Math.min(100, Math.round(record.confidence))),
+      record.confidenceLevel,
+      record.reason.slice(0, 240),
+      record.model.slice(0, 80),
+      record.status,
+      record.analyzedAt,
+      record.autoAppliedAt,
+      record.updatedAt
+    );
+    return record;
+  }
+
+  getTransactionAiSuggestion(lineId: string): TransactionAiSuggestionRecord | null {
+    const row = this.db.prepare(`
+      SELECT line_id AS lineId, fingerprint, category_key AS categoryKey,
+        category_label AS categoryLabel, payee_suggestion AS payeeSuggestion,
+        confidence, confidence_level AS confidenceLevel, reason, model, status,
+        analyzed_at AS analyzedAt, auto_applied_at AS autoAppliedAt, updated_at AS updatedAt
+      FROM transaction_ai_suggestions WHERE line_id = ?
+    `).get(lineId) as TransactionAiSuggestionRecord | undefined;
+    return row ?? null;
+  }
+
+  listTransactionAiSuggestions(options?: {
+    statuses?: TransactionAiSuggestionStatus[];
+    limit?: number;
+  }): TransactionAiSuggestionRecord[] {
+    const limit = Math.max(1, Math.min(2000, options?.limit ?? 500));
+    const statuses = options?.statuses?.filter(Boolean) ?? [];
+    if (statuses.length > 0) {
+      const placeholders = statuses.map(() => "?").join(",");
+      return this.db.prepare(`
+        SELECT line_id AS lineId, fingerprint, category_key AS categoryKey,
+          category_label AS categoryLabel, payee_suggestion AS payeeSuggestion,
+          confidence, confidence_level AS confidenceLevel, reason, model, status,
+          analyzed_at AS analyzedAt, auto_applied_at AS autoAppliedAt, updated_at AS updatedAt
+        FROM transaction_ai_suggestions
+        WHERE status IN (${placeholders})
+        ORDER BY updated_at DESC
+        LIMIT ?
+      `).all(...statuses, limit) as unknown as TransactionAiSuggestionRecord[];
+    }
+    return this.db.prepare(`
+      SELECT line_id AS lineId, fingerprint, category_key AS categoryKey,
+        category_label AS categoryLabel, payee_suggestion AS payeeSuggestion,
+        confidence, confidence_level AS confidenceLevel, reason, model, status,
+        analyzed_at AS analyzedAt, auto_applied_at AS autoAppliedAt, updated_at AS updatedAt
+      FROM transaction_ai_suggestions
+      ORDER BY updated_at DESC
+      LIMIT ?
+    `).all(limit) as unknown as TransactionAiSuggestionRecord[];
+  }
+
+  markTransactionAiSuggestionStatus(
+    lineId: string,
+    status: TransactionAiSuggestionStatus,
+    autoAppliedAt?: string | null,
+    now = new Date()
+  ): boolean {
+    const updatedAt = now.toISOString();
+    const res = autoAppliedAt !== undefined
+      ? this.db.prepare(`
+          UPDATE transaction_ai_suggestions
+          SET status = ?, auto_applied_at = ?, updated_at = ?
+          WHERE line_id = ?
+        `).run(status, autoAppliedAt, updatedAt, lineId)
+      : this.db.prepare(`
+          UPDATE transaction_ai_suggestions
+          SET status = ?, updated_at = ?
+          WHERE line_id = ?
+        `).run(status, updatedAt, lineId);
+    return res.changes > 0;
   }
 
   close(): void {

@@ -114,6 +114,7 @@ import {
 import {
   applyMerchantAliases,
   buildDashboardReview,
+  mergeAiSuggestions,
   resolveReviewCategory,
   updateActualReviewTransaction,
   updateActualReviewTransactionsBatch,
@@ -255,18 +256,26 @@ export class FinanceService {
     healthCritical: number;
     reviewUncategorized: number | null;
     reviewSuggestedHigh: number | null;
+    reviewAiSuggested: number;
+    reviewAiAutoApplied: number;
     staleNewsletters: number;
   }> {
     const health = buildHealth(this.db, this.config);
     let reviewUncategorized: number | null = null;
     let reviewSuggestedHigh: number | null = null;
+    const aiRows = typeof this.db.listTransactionAiSuggestions === "function"
+      ? this.db.listTransactionAiSuggestions({ limit: 500 })
+      : [];
+    const reviewAiSuggested = aiRows.filter((row) => row.status === "pending" && row.categoryKey && row.confidenceLevel !== "low").length;
+    const reviewAiAutoApplied = aiRows.filter((row) => row.status === "auto_applied").length;
     if (this.config.actual?.enabled) {
       const window = reviewWindowSelection(new Date(), this.config.timezone, 6);
       const cacheKey = `${window.startDate}:${window.currentEndDate}`;
       const cached = this.reviewCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
-        reviewUncategorized = cached.value.lines.filter((line) => !line.categorized).length;
-        reviewSuggestedHigh = cached.value.lines.filter((line) => !line.categorized && line.suggestion?.confidence === "high").length;
+        const merged = mergeAiSuggestions(cached.value.lines, aiRows.filter((row) => row.status === "pending"));
+        reviewUncategorized = merged.filter((line) => !line.categorized).length;
+        reviewSuggestedHigh = merged.filter((line) => !line.categorized && line.suggestion?.confidence === "high").length;
       } else if (includeReview) {
         try {
           const review = await this.getDashboardReview(false, 6);
@@ -283,6 +292,8 @@ export class FinanceService {
       healthCritical: health.critical.length,
       reviewUncategorized,
       reviewSuggestedHigh,
+      reviewAiSuggested,
+      reviewAiAutoApplied,
       staleNewsletters: health.dataQuality?.staleUnreviewedNewsletters ?? 0
     };
   }
@@ -1048,6 +1059,12 @@ export class FinanceService {
     aliases: Array<{ fromKey: string; toLabel: string }>;
     merchantRules: Array<{ pattern: string; label: string; deletable: boolean }>;
     monthCloses: ReturnType<FinanceDatabase["listMonthCloses"]>;
+    aiAutoApplied: ReturnType<FinanceDatabase["listTransactionAiSuggestions"]>;
+    reviewAiConfig: {
+      enabled: boolean;
+      autoApplyMinConfidence: number;
+      autoApplyMaxAmountMinor: number;
+    };
   }> {
     if (!this.config.actual?.enabled) throw new FinanceServiceError("Actual ist deaktiviert", 400);
     const window = reviewWindowSelection(new Date(), this.config.timezone, months);
@@ -1075,7 +1092,16 @@ export class FinanceService {
       }
     }
     const aliases = this.db.listMerchantAliases();
-    const uncategorized = applyMerchantAliases(snapshot.value.lines, aliases);
+    const pendingAi = typeof this.db.listTransactionAiSuggestions === "function"
+      ? this.db.listTransactionAiSuggestions({ statuses: ["pending"], limit: 1000 })
+      : [];
+    const aiAutoApplied = typeof this.db.listTransactionAiSuggestions === "function"
+      ? this.db.listTransactionAiSuggestions({ statuses: ["auto_applied"], limit: 25 })
+      : [];
+    const uncategorized = mergeAiSuggestions(
+      applyMerchantAliases(snapshot.value.lines, aliases),
+      pendingAi
+    );
     const recurring = await this.getDashboardRecurringExpenses(force, { review: "moeglich" });
     const optimizations = await this.getDashboardRecurringExpenseOptimizations(force);
     const optimizationsOpen = optimizations.items.filter((item) =>
@@ -1085,6 +1111,7 @@ export class FinanceService {
       ...buildDashboardReview({
         generatedAt: snapshot.value.generatedAt,
         uncategorized,
+        aiAutoAppliedRecent: aiAutoApplied.length,
         recurringOpen: recurring.summary.possible,
         optimizationsOpen,
         window,
@@ -1096,7 +1123,13 @@ export class FinanceService {
       optimizations,
       aliases: aliases.map(({ fromKey, toLabel }) => ({ fromKey, toLabel })),
       merchantRules: this.listMerchantRuleBook(),
-      monthCloses: this.db.listMonthCloses()
+      monthCloses: this.db.listMonthCloses(),
+      aiAutoApplied,
+      reviewAiConfig: {
+        enabled: Boolean(this.config.reviewAi?.enabled),
+        autoApplyMinConfidence: this.config.reviewAi?.autoApplyMinConfidence ?? 90,
+        autoApplyMaxAmountMinor: this.config.reviewAi?.autoApplyMaxAmountMinor ?? 50_000
+      }
     };
   }
 
@@ -1141,6 +1174,13 @@ export class FinanceService {
       const alias = payload.aliasTo.trim().slice(0, 80);
       this.db.setMerchantAlias(line.merchantKey, alias);
       this.db.setMerchantRule(line.displayMerchant || line.merchant, alias);
+    }
+    if (typeof this.db.getTransactionAiSuggestion === "function") {
+      const aiRow = this.db.getTransactionAiSuggestion(payload.lineId);
+      if (aiRow) {
+        const accepted = Boolean(payload.categoryKey && aiRow.categoryKey === payload.categoryKey);
+        this.db.markTransactionAiSuggestionStatus(payload.lineId, accepted ? "accepted" : "rejected");
+      }
     }
     this.invalidateReviewCaches();
     return this.getDashboardReview(true);
@@ -1209,6 +1249,13 @@ export class FinanceService {
       if (item.aliasTo && item.aliasTo !== item.line.merchant) {
         const alias = item.aliasTo.slice(0, 80);
         this.db.setMerchantAlias(item.line.merchantKey, alias);
+      }
+      if (typeof this.db.getTransactionAiSuggestion === "function") {
+        const aiRow = this.db.getTransactionAiSuggestion(item.lineId);
+        if (aiRow && aiRow.status === "pending") {
+          const accepted = Boolean(item.categoryId && aiRow.categoryKey === item.categoryId);
+          this.db.markTransactionAiSuggestionStatus(item.lineId, accepted ? "accepted" : "rejected");
+        }
       }
     }
     this.invalidateReviewCaches();

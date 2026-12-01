@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.59.0 - 2026-12-01
+
+- Redesigned navigation with 3 semantic desktop sidebar groups (`Fokus`, `Geld & Portfolio`, `Strategie & Betrieb`), promoting `Cashflow`, `Monatsabschluss`, and `Investments` to first-class navigation items with full mobile/tablet coverage.
+- Made `Kompakt` the default UI density (toggleable with `Standard`) and added a persistent `Dunkel / Hell / System` theme switcher (`assets/shell-enhancements.js`).
+- Added an accessible Slide-Over Detail-Drawer (`window.FinanceDrawer`) for Investment Cockpit theses/signals, Overview wealth classes, and AI booking reasoning, plus a `⌘K` / `Strg+K` Quick-Jump Command Palette (`window.FinanceCmdk`).
+- Added a guided 4-step **5-Minuten-Monatsabschluss** flow (`#/month-close`, `assets/month-close.js`) combining source freshness, batch categorization, reconciliation, and month close persistence.
+- Added AI-assisted transaction classification (`src/codex-transaction-classifier.ts`, `src/review-ai-worker.ts`, SQLite v3 `transaction_ai_suggestions`) with privacy sanitization, hard opaque-intermediary guardrails (Amazon / empty PayPal / Private never auto-applied), configurable high-confidence auto-apply (`config.reviewAi`), `KI-Vorschläge` filter pill, Backlog merchant-group batch assignment, and an auto-applied audit panel in `#/review`.
+
 ## 0.58.2 - 2026-12-01
 
 - Updated transitive `ws` dependency to address GHSA-37g9-w4hg-h9qr.

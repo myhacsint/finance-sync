@@ -77,7 +77,7 @@ test("migration re-keys legacy NONREF rows so the next fetch adds only the sale"
     legacy.importActivities([{ sourceId: "other", sourceActivityId: "untouched", accountId: "x",
       occurredAt: "2026-08-25", type: "DEPOT_RECE", symbol: isin, quantityAtomic: "1", atomicDecimals: 0,
       rawHash: "synthetic" }]);
-    legacy.db.exec("DELETE FROM schema_migrations WHERE version=2; PRAGMA user_version=1");
+    legacy.db.exec("DELETE FROM schema_migrations WHERE version>=2; PRAGMA user_version=1");
     const legacyRowId = legacy.query("SELECT id FROM investment_activities WHERE source_id='dkb-depots'")[0].id;
     legacy.close();
 

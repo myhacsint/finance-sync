@@ -2,7 +2,10 @@ const icons={
   overview:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>',
   expenses:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"/></svg>',
   assets:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V9m5 10V5m6 14v-7m5 7V3"/></svg>',
-  analysis:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 17 5-5 4 3 7-9M16 6h4v4"/></svg>',
+  analysis:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19h16M7 15v-4m5 4V7m5 8v-6"/></svg>',
+  invest:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 17 5-5 4 3 7-9M16 6h4v4"/></svg>',
+  compass:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m14.8 9.2-1.8 4.6-4.6 1.8 1.8-4.6 4.6-1.8Z"/></svg>',
+  monthClose:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M9 15l2 2 4-4"/></svg>',
   status:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg>',
   bank:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3 9 9-5 9 5M5 10v7m4-7v7m6-7v7m4-7v7M3 20h18"/></svg>',
   wallet:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h15a2 2 0 0 1 2 2v9H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h13v3M16 12h5"/></svg>',
@@ -14,21 +17,31 @@ const icons={
   warning:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 4 3 20h18L12 4Zm0 5v5m0 3v.1"/></svg>'
 };
 const navItems=[
-  {label:"Übersicht",icon:"overview",view:"overview"},
-  {label:"Ausgaben",icon:"expenses",view:"spending"},
-  {label:"Vermögen",icon:"assets",view:"assets"},
-  {label:"Prüfen",icon:"check",view:"review"},
-  {label:"Planen",icon:"analysis",view:"lab"},
-  {label:"Analysen",icon:"analysis",view:"analyses"},
-  {label:"Status",icon:"status",view:"status"}
+  {label:"Übersicht",icon:"overview",view:"overview",group:"Fokus"},
+  {label:"Prüfen",icon:"check",view:"review",group:"Fokus"},
+  {label:"Monatsabschluss",icon:"month-close",view:"month-close",group:"Fokus"},
+  {label:"Cashflow",icon:"expenses",view:"spending",group:"Geld & Portfolio"},
+  {label:"Vermögen",icon:"assets",view:"assets",group:"Geld & Portfolio"},
+  {label:"Investments",icon:"invest",view:"investments",group:"Geld & Portfolio"},
+  {label:"Planen",icon:"compass",view:"lab",group:"Strategie & Betrieb"},
+  {label:"Analysen",icon:"analysis",view:"analyses",group:"Strategie & Betrieb"},
+  {label:"Status",icon:"status",view:"status",group:"Strategie & Betrieb"}
 ];
-function activeView(){const hash=location.hash;return hash==="#/card-documents"?"card":hash==="#/sutor-riester"?"sutor":hash==="#/pension-documents"?"pension":hash==="#/data-status"?"status":hash==="#/spending"?"spending":hash==="#/assets"?"assets":hash==="#/review"?"review":hash==="#/decision-lab"?"lab":hash==="#/analyses"?"analyses":"overview"}
-function viewHref(view){return view==="status"?"#/data-status":view==="spending"?"#/spending":view==="assets"?"#/assets":view==="review"?"#/review":view==="lab"?"#/decision-lab":view==="analyses"?"#/analyses":"#/overview"}
+function activeView(){const hash=location.hash;if(hash==="#/card-documents")return "card";if(hash==="#/sutor-riester")return "sutor";if(hash==="#/pension-documents")return "pension";if(hash==="#/data-status")return "status";if(hash==="#/spending"||hash==="#/cashflow")return "spending";if(hash==="#/assets")return "assets";if(hash==="#/review"||hash==="#/inbox")return "review";if(hash==="#/month-close")return "month-close";if(hash==="#/decision-lab")return "lab";if(hash==="#/investments")return "investments";if(hash==="#/analyses"){const av=new URLSearchParams(location.search).get("analysisView");return av==="investment-newsletters"?"investments":"analyses";}return "overview"}
+function viewHref(view){return view==="status"?"#/data-status":view==="spending"?"#/spending":view==="assets"?"#/assets":view==="review"?"#/review":view==="month-close"?"#/month-close":view==="investments"?"#/investments":view==="lab"?"#/decision-lab":view==="analyses"?"#/analyses":"#/overview"}
 function navMarkup(compact=false){
   const current=activeView();const navCurrent=current==="pension"||current==="sutor"||current==="card"?"status":current;
   const primary=["overview","spending","assets","lab"];
-  const link=item=>'<a class="nav-item" href="'+viewHref(item.view)+'"'+(item.view===navCurrent?' aria-current="page"':'')+'>'+icons[item.icon]+'<span>'+item.label+'</span></a>';
-  if(!compact)return navItems.map(link).join("");
+  const iconFor=item=>icons[item.icon==="month-close"?"monthClose":item.icon]||icons.overview;
+  const link=item=>'<a class="nav-item" href="'+viewHref(item.view)+'"'+(item.view===navCurrent?' aria-current="page"':'')+'>'+iconFor(item)+'<span>'+item.label+'</span></a>';
+  if(!compact){
+    let lastGroup="";
+    return navItems.map(item=>{
+      const head=item.group!==lastGroup?'<li class="nav-group-label" role="presentation">'+esc(item.group)+'</li>':"";
+      lastGroup=item.group;
+      return head+'<li>'+link(item)+'</li>';
+    }).join("");
+  }
   const extra=navItems.filter(item=>!primary.includes(item.view));
   const activeExtra=extra.find(item=>item.view===navCurrent);
   return navItems.filter(item=>primary.includes(item.view)).map(link).join("")+'<details class="mobile-more"><summary class="nav-item'+(activeExtra?' is-current':'')+'" aria-label="Weitere Bereiche'+(activeExtra?', aktuell: '+esc(activeExtra.label):'')+'">'+icons.chevron+'<span>Mehr</span></summary><div class="mobile-more-menu">'+extra.map(link).join("")+'</div></details>';
@@ -48,6 +61,7 @@ let sessionExchange;
 let currentPreview=null;
 let currentMilesMorePreview=null;
 let currentExpenseMonth="";
+let currentOverviewData=null;
 let currentAnalysisData=null;
 let currentRecurringData=null;
 let currentRecurringDetail=null;
@@ -118,7 +132,113 @@ function toggleSutorConfirmation(element){document.getElementById("sutor-confirm
 function setNewsletterSource(value){setNewsletterFilters({source:value});}
 function setNewsletterState(value){setNewsletterFilters({state:value});}
 function activateAnalysisPosition(event,key){if(event.key==="Enter"||event.key===" "){event.preventDefault();toggleAnalysisPosition(key);}}
-registerUiActions({headerAction,activateAnalysisPosition,applyAnalysisFilters,applyDecisionLab,applyFireScenario,applyNamedScenario,applyRecurringFilters,applyReviewBatchSuggestions,archiveStaleNewsletters,closeReviewMonth,compareNamedScenarios,confirmManual,confirmPension,confirmSutor,continueDkb,deleteLifeEvent,deleteMerchantRule,discardPension,discardSutor,exportNow,filterExpenseCategories,importMilesMore,openManual,pensionFileSelected,preflightDkb,previewManual,previewMilesMore,previewPensionFire,reconcile,refresh,resetMilesMorePreview,saveLifeEvent,saveMerchantRule,saveNamedScenario,saveRecurringDecision,saveRecurringOptimization,saveReviewTransaction,setAnalysisView,setAssetArea,setCashflowMonths,setExpenseAccount,setExpenseCategory,setExpensePage,setExpensePeriod,setFireCategoryDetailPeriod,setLabView,setNewsletterGroupState,setNewsletterSearch,setNewsletterSource,setNewsletterState,setReviewFilter,setReviewMonths,setReviewSearch,setSpendingOffset,setWealthHistoryRange,shiftCashflow,shiftSpending,sutorFileSelected,syncSource,toggleAnalysisCategories,toggleAnalysisPosition,toggleAssetHoldings,toggleConfirmation,toggleExpenseCategories,toggleExpenseSort,toggleFireCategoryDetail,toggleNewsletter,toggleNewsletterSignalsOnly,toggleRecurringCandidate,toggleSutorConfirmation,updateExpenseSearch,updatePensionField,uploadPension,uploadSutor});
+function openCmdk(){window.FinanceCmdk?.open();}
+function toggleDensity(){window.FinanceShell?.toggleDensity();}
+function cycleTheme(){window.FinanceShell?.cycleTheme();}
+function openAllocationDrawer(index){
+  const item=(currentOverviewData?.investments?.allocation||[])[Number(index)];
+  if(!item||!window.FinanceDrawer)return;
+  const total=Number(currentOverviewData?.totalMinor||0);
+  const share=total>0?((Number(item.amountMinor||0)/total)*100).toFixed(1).replace(".",",")+" %":"–";
+  window.FinanceDrawer.open({
+    kicker:"Vermögensaufteilung",
+    title:item.label,
+    bodyHtml:'<div class="fh-drawer-metric"><span>Aktueller Stand</span><strong>'+moneyWhole(item.amountMinor)+'</strong><small>Anteil am Gesamtvermögen: '+share+'</small></div><p class="fh-drawer-note">Stand '+esc(formatDate(currentOverviewData.generatedAt))+' · Vollständige Einzelpositionen, Stichtage und Bewertungsquellen findest du in der Vermögensansicht.</p>',
+    footerHtml:'<a class="button" href="?assetArea=all#/assets" data-fh-drawer-close="1">Alle Positionen öffnen</a><button type="button" class="button secondary" data-fh-drawer-close="1">Schließen</button>'
+  });
+}
+function openAiReasonDrawer(lineId){
+  const line=(currentReviewData?.uncategorized||[]).find(item=>item.id===lineId);
+  if(!line||!window.FinanceDrawer)return;
+  const ai=line.aiReview;
+  const sugg=line.suggestion;
+  const score=ai?ai.confidence+" %":(sugg?.confidence==="high"?"Hoch (Regel/Historie)":"Mittel");
+  const levelLabel=ai?(ai.confidenceLevel==="high"?"Hohe Konfidenz":ai.confidenceLevel==="medium"?"Mittlere Konfidenz (Validierung)":"Unklar / Manuell"):(sugg?.source==="paypal-memo"?"PayPal-Verwendungszweck":"Historie");
+  window.FinanceDrawer.open({
+    kicker:ai?"KI-Buchungsanalyse":"Kategorievorschlag",
+    title:line.suggestedPayee||line.merchant,
+    bodyHtml:
+      '<div class="fh-drawer-metric"><span>Betrag &amp; Datum</span><strong>'+(line.direction==="income"?"+":"")+money(line.amountMinor)+'</strong><small>'+esc(formatDate(line.date))+' · '+esc(line.accountLabel)+'</small></div>'+
+      '<dl class="fh-drawer-dl">'+
+        '<div><dt>Vorschlag</dt><dd>'+esc(sugg?.categoryLabel||ai?.categoryLabel||"Keine automatische Kategorie")+'</dd></div>'+
+        '<div><dt>Konfidenz</dt><dd>'+esc(score)+' · '+esc(levelLabel)+'</dd></div>'+
+        (line.suggestedPayee?'<div><dt>Erkannter Händler</dt><dd>'+esc(line.suggestedPayee)+'</dd></div>':'')+
+        (ai?.model?'<div><dt>Modell</dt><dd>'+esc(ai.model)+'</dd></div>':'')+
+      '</dl>'+
+      (ai?.reason?'<div class="fh-drawer-section"><h3>Begründung</h3><p>'+esc(ai.reason)+'</p></div>':'')+
+      (line.notes?'<div class="fh-drawer-section"><h3>Verwendungszweck</h3><p class="fh-mono">'+esc(line.notes)+'</p></div>':''),
+    footerHtml:'<button type="button" class="button secondary" data-fh-drawer-close="1">Schließen</button>'
+  });
+}
+function openNewsletterDrawer(key){
+  const group=newsletterGroups(currentNewsletterData).find(item=>item.key===key);
+  if(!group||!window.FinanceDrawer)return;
+  const thesis=group.thesis,price=group.price;
+  const current=price?money(price.priceMinor,price.currency):"Nicht verfügbar";
+  const sigBadge=group.priceSignal?'<span class="signal-pill '+newsletterSignalClass(group.priceSignal)+'">'+esc(group.priceSignal.label)+'</span>':"";
+  const staleTag=group.stale?'<span class="signal-pill signal-stale">&gt; 14 Tage</span>':"";
+  const evidence=group.evidence.slice(0,8).map(entry=>'<blockquote><strong>'+esc(newsletterSource(entry.item))+' · '+esc(formatDate(entry.item.receivedAt))+'</strong><span>'+esc(entry.item.subject)+'</span><p>'+esc(entry.text)+'</p></blockquote>').join("");
+  const catalysts=[...new Set(group.catalysts)].slice(0,6).map(v=>'<li>'+esc(v)+'</li>').join("");
+  const risks=[...new Set([...group.risks,...group.items.flatMap(i=>i.uncertainties||[])])].slice(0,8).map(v=>'<li>'+esc(v)+'</li>').join("");
+  const isViewer=document.body.dataset.role==="viewer";
+  window.FinanceDrawer.open({
+    kicker:"Investment-Cockpit · "+esc(group.ticker||group.assetClass),
+    title:group.instrument,
+    bodyHtml:
+      '<div class="fh-drawer-metric"><span>Aktueller Kurs</span><strong>'+esc(current)+'</strong><div class="fh-drawer-pills">'+sigBadge+staleTag+'</div><small>'+(price?esc(formatDate(price.capturedAt))+' · '+esc(price.source||'Ghostfolio'):'Kein Live-Kurs')+'</small></div>'+
+      '<dl class="fh-drawer-dl">'+
+        '<div><dt>Einschätzung</dt><dd>'+esc(newsletterStance(thesis.stance))+'</dd></div>'+
+        '<div><dt>Horizont</dt><dd>'+esc(thesis.horizon||'Nicht genannt')+'</dd></div>'+
+        '<div><dt>Einstiegszone</dt><dd>'+esc(thesis.entryZone||'Nicht genannt')+'</dd></div>'+
+        '<div><dt>Zielkurs / Zielzone</dt><dd>'+esc(thesis.targetZone||'Nicht genannt')+'</dd></div>'+
+        '<div><dt>Invalidierung</dt><dd>'+esc(thesis.invalidation||'Nicht genannt')+'</dd></div>'+
+        '<div><dt>Quellen</dt><dd>'+esc([...group.sources].join(' · '))+' ('+group.items.length+' Newsletter)</dd></div>'+
+      '</dl>'+
+      '<div class="fh-drawer-section"><h3>Synthese <small>[KI-AUSWERTUNG]</small></h3><p>'+esc(group.latest.summary)+'</p></div>'+
+      (catalysts?'<div class="fh-drawer-section"><h3>Katalysatoren</h3><ul>'+catalysts+'</ul></div>':'')+
+      (risks?'<div class="fh-drawer-section"><h3>Risiken &amp; Unsicherheiten</h3><ul>'+risks+'</ul></div>':'')+
+      '<details class="fh-drawer-evidence"><summary>Belege aus '+group.items.length+' Newslettern</summary>'+evidence+'</details>',
+    footerHtml:(isViewer?'':
+      '<button class="button" type="button" data-fh-click="setNewsletterGroupState(&quot;'+esc(group.key)+'&quot;,&quot;REVIEWED&quot;)" data-fh-drawer-close="1">Als geprüft markieren</button>'+
+      '<button class="button secondary" type="button" data-fh-click="setNewsletterGroupState(&quot;'+esc(group.key)+'&quot;,&quot;DISMISSED&quot;)" data-fh-drawer-close="1">Ausblenden</button>')+
+      '<button class="button quiet" type="button" data-fh-drawer-close="1">Schließen</button>'
+  });
+}
+async function applyMerchantGroupCategory(groupKey){
+  const select=document.getElementById("review-group-cat-"+groupKey);
+  const categoryKey=select?.value||"";
+  if(!categoryKey){msg("Bitte zuerst eine Kategorie für diese Händlergruppe wählen.",true);return;}
+  const matching=(currentReviewData?.uncategorized||[]).filter(line=>reviewGroupId(line)===groupKey);
+  if(!matching.length)return;
+  const savedScrollY=window.scrollY;
+  try{
+    msg(matching.length+" Buchungen der Händlergruppe werden zugeordnet …");
+    const items=matching.slice(0,200).map(line=>({lineId:line.id,categoryKey,payeeName:line.suggestedPayee||undefined}));
+    const data=await call("/api/dashboard/review/transactions/batch",{method:"PUT",body:JSON.stringify({items})});
+    renderReview(data);requestAnimationFrame(()=>window.scrollTo(0,savedScrollY));
+    msg((data.batchApplied??items.length)+" Buchungen in Actual zugeordnet.");
+  }catch(error){msg(error.message,true);}
+}
+function reviewGroupId(line){
+  const label=String(line.suggestedPayee||line.merchant||"").trim().toLocaleLowerCase("de-DE").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+  return (line.direction==="income"?"in-":"ex-")+(label||line.merchantKey);
+}
+window.FinanceCmdkProvider=()=>{
+  const extra=[];
+  if(currentNewsletterData){
+    const groups=newsletterGroups(currentNewsletterData).filter(g=>!g.stale&&g.priceSignal).slice(0,15);
+    for(const g of groups){
+      extra.push({group:"Signal",title:(g.ticker?g.ticker+" · ":"")+g.instrument,sub:g.priceSignal.label,action:()=>{location.hash="#/investments";setTimeout(()=>openNewsletterDrawer(g.key),120);}});
+    }
+  }
+  if(currentOverviewData?.investments?.allocation){
+    currentOverviewData.investments.allocation.forEach((item,idx)=>{
+      extra.push({group:"Vermögen",title:item.label,sub:moneyWhole(item.amountMinor),action:()=>openAllocationDrawer(idx)});
+    });
+  }
+  return extra;
+};
+registerUiActions({headerAction,activateAnalysisPosition,applyAnalysisFilters,applyDecisionLab,applyFireScenario,applyMerchantGroupCategory,applyNamedScenario,applyRecurringFilters,applyReviewBatchSuggestions,archiveStaleNewsletters,closeReviewMonth,compareNamedScenarios,confirmManual,confirmPension,confirmSutor,continueDkb,cycleTheme,deleteLifeEvent,deleteMerchantRule,discardPension,discardSutor,exportNow,filterExpenseCategories,importMilesMore,openAiReasonDrawer,openAllocationDrawer,openCmdk,openManual,openNewsletterDrawer,pensionFileSelected,preflightDkb,previewManual,previewMilesMore,previewPensionFire,reconcile,refresh,resetMilesMorePreview,saveLifeEvent,saveMerchantRule,saveNamedScenario,saveRecurringDecision,saveRecurringOptimization,saveReviewTransaction,setAnalysisView,setAssetArea,setCashflowMonths,setExpenseAccount,setExpenseCategory,setExpensePage,setExpensePeriod,setFireCategoryDetailPeriod,setLabView,setNewsletterGroupState,setNewsletterSearch,setNewsletterSource,setNewsletterState,setReviewFilter,setReviewMonths,setReviewSearch,setSpendingOffset,setWealthHistoryRange,shiftCashflow,shiftSpending,sutorFileSelected,syncSource,toggleAnalysisCategories,toggleAnalysisPosition,toggleAssetHoldings,toggleConfirmation,toggleDensity,toggleExpenseCategories,toggleExpenseSort,toggleFireCategoryDetail,toggleNewsletter,toggleNewsletterSignalsOnly,toggleRecurringCandidate,toggleSutorConfirmation,updateExpenseSearch,updatePensionField,uploadPension,uploadSutor});
 function esc(value){return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]))}
 function encoded(value){return encodeURIComponent(String(value))}
 function formatDate(value,withTime=false){
@@ -361,9 +481,14 @@ function setAnalysisView(value){
     history.pushState(null,"",(params.toString()?"?"+params:"")+ "#/review");
     refresh();return;
   }
-  if(value==="crypto-origin-tax"||value==="investment-newsletters")params.set("analysisView",value);else params.delete("analysisView");
+  if(value==="investment-newsletters"){
+    params.delete("analysisView");
+    params.delete("analysisPosition");params.delete("recurringCandidate");
+    const query=params.toString();history.pushState(null,"",(query?"?"+query:location.pathname)+"#/investments");refresh();return;
+  }
+  if(value==="crypto-origin-tax")params.set("analysisView",value);else params.delete("analysisView");
   params.delete("analysisPosition");params.delete("recurringCandidate");
-  const query=params.toString();history.pushState(null,"",(query?"?"+query:location.pathname)+location.hash);refresh();
+  const query=params.toString();history.pushState(null,"",(query?"?"+query:location.pathname)+"#/analyses");refresh();
 }
 async function saveMerchantRule(){
   const pattern=document.getElementById("rule-pattern")?.value||"";
@@ -663,6 +788,7 @@ function setWealthHistoryRange(range){
 }
 
 function renderOverview(data,history){
+  currentOverviewData=data;
   const total=data.totalMinor;
   const totalParts=Number(data.cash.amountMinor||0)+Number(data.investments.amountMinor||0);
   const cashWidth=totalParts>0?Math.max(1,Number(data.cash.amountMinor||0)/totalParts*100):0;
@@ -713,8 +839,8 @@ function renderOverview(data,history){
     :'<div class="panel-unavailable"><p>Geldfluss ist momentan nicht verfügbar.<br>Beim Aktualisieren wird der Abruf erneut versucht.</p></div>';
   const allocation=data.investments.allocation||[];
   const allocationMax=Math.max(1,...allocation.map(item=>item.amountMinor));
-  const allocationRows=allocation.length?allocation.map(item=>'\
-    <div class="allocation-row"><span>'+esc(item.label)+'</span><span class="allocation-track" aria-hidden="true"><i style="--width:'+item.amountMinor/allocationMax*100+'%"></i></span><strong>'+moneyWhole(item.amountMinor)+'</strong></div>').join("")
+  const allocationRows=allocation.length?allocation.map((item,idx)=>'\
+    <button type="button" class="allocation-row allocation-row-btn" data-fh-click="openAllocationDrawer('+idx+')"><span>'+esc(item.label)+'</span><span class="allocation-track" aria-hidden="true"><i style="--width:'+item.amountMinor/allocationMax*100+'%"></i></span><strong>'+moneyWhole(item.amountMinor)+'</strong></button>').join("")
     :'<div class="panel-unavailable"><p>Die Vermögensaufteilung ist momentan nicht verfügbar.</p></div>';
   const categories=data.spending.categories||[];
   const selectedSpendingOffset=Number.isInteger(data.spending.monthOffset)?data.spending.monthOffset:spendingSelection().offset;
@@ -763,10 +889,19 @@ function renderOverview(data,history){
 function renderOverviewReviewCard(badges){
   const slot=document.getElementById("overview-review-slot");
   if(!slot)return;
-  if(!badges||!badges.reviewUncategorized||document.body.dataset.role==="viewer"){slot.innerHTML="";return;}
-  const high=badges.reviewSuggestedHigh||0;
-  const sub=high>0?high+' sichere Vorschläge per 1-Klick bereit':'Offene Buchungen in Actual zuordnen';
-  slot.innerHTML='<section class="overview-action overview-review-action" aria-label="Offene Buchungen prüfen"><span class="task-mark">'+icons.check+'</span><div><strong>'+badges.reviewUncategorized+' offene Buchungen prüfen</strong><p>'+esc(sub)+'</p></div><a class="text-action" href="#/review"><span><span class="to-prefix">Zu </span>Prüfen</span>'+icons.chevron+'</a></section>';
+  if(document.body.dataset.role==="viewer"){slot.innerHTML="";return;}
+  const cards=[];
+  if(badges&&badges.reviewUncategorized>0){
+    const high=badges.reviewSuggestedHigh||0;
+    const ai=badges.reviewAiSuggested||0;
+    const parts=[];
+    if(high>0)parts.push(high+' sichere Vorschläge per 1-Klick bereit');
+    if(ai>0)parts.push(ai+' KI-Vorschläge zur Prüfung');
+    const sub=parts.length?parts.join(' · '):'Offene Buchungen in Actual zuordnen';
+    cards.push('<section class="overview-action overview-review-action" aria-label="Offene Buchungen prüfen"><span class="task-mark">'+icons.check+'</span><div><strong>'+badges.reviewUncategorized+' offene Buchungen prüfen</strong><p>'+esc(sub)+'</p></div><a class="text-action" href="#/review"><span><span class="to-prefix">Zu </span>Prüfen</span>'+icons.chevron+'</a></section>');
+  }
+  cards.push('<section class="overview-action overview-month-close-action" aria-label="Geführter Monatsabschluss"><span class="task-mark">'+icons.monthClose+'</span><div><strong>5-Minuten-Monatsabschluss</strong><p>Datenstand, Buchungen, Abgleich und Abschluss in 4 Schritten.</p></div><a class="text-action" href="#/month-close"><span>Starten</span>'+icons.chevron+'</a></section>');
+  slot.innerHTML='<div class="overview-action-strip">'+cards.join("")+'</div>';
 }
 function applyNavBadges(badges){
   if(!badges)return;
@@ -1015,7 +1150,7 @@ function newsletterSelection(){const params=new URLSearchParams(location.search)
 function setNewsletterFilters(changes){const params=new URLSearchParams(location.search);const names={source:"newsletterSource",state:"newsletterState",search:"newsletterSearch",open:"newsletterOpen",signalsOnly:"newsletterSignals"};Object.entries(changes).forEach(([key,value])=>{const name=names[key];if(key==="signalsOnly"){if(value)params.set(name,"active");else params.delete(name);return;}const text=String(value||"").trim();if(!text||text==="all"||(key==="state"&&text==="UNREVIEWED"))params.delete(name);else params.set(name,text)});history.pushState(null,"",(params.toString()?"?"+params:location.pathname)+location.hash);renderInvestmentNewsletters(currentNewsletterData)}
 function setNewsletterSearch(value){clearTimeout(newsletterSearchTimer);newsletterSearchTimer=setTimeout(()=>{setNewsletterFilters({search:value});const input=document.getElementById("newsletter-search-input");if(input){input.focus();input.setSelectionRange(input.value.length,input.value.length);}},200)}
 function toggleNewsletterSignalsOnly(){const s=newsletterSelection();setNewsletterFilters({signalsOnly:!s.signalsOnly})}
-function toggleNewsletter(key){const state=newsletterSelection();setNewsletterFilters({open:state.open===key?"":key})}
+function toggleNewsletter(key){if(window.FinanceDrawer){openNewsletterDrawer(key);return;}const state=newsletterSelection();setNewsletterFilters({open:state.open===key?"":key})}
 async function setNewsletterGroupState(key,state){const group=newsletterGroups(currentNewsletterData).find(item=>item.key===key);if(!group)return;await Promise.all(group.items.map(item=>call("/api/dashboard/investment-newsletters/"+encodeURIComponent(item.messageId)+"/state",{method:"PATCH",body:JSON.stringify({state})})));msg(state==="REVIEWED"?"Auswertung als geprüft markiert.":"Auswertung ausgeblendet.");const data=await call("/api/dashboard/investment-newsletters?limit=500");renderInvestmentNewsletters(data)}
 async function archiveStaleNewsletters(){try{msg("Alte Newsletter-Auswertungen (> 14 Tage) werden ausgeblendet …");const res=await call("/api/dashboard/investment-newsletters/archive-stale",{method:"POST",body:JSON.stringify({maxAgeDays:14})});const data=await call("/api/dashboard/investment-newsletters?limit=500");renderInvestmentNewsletters(data);msg(res.dismissed>0?res.dismissed+" ältere Auswertungen ausgeblendet.":"Keine ungeprüften Auswertungen älter als 14 Tage.");}catch(error){msg(error.message,true)}}
 function renderInvestmentNewsletters(data){
@@ -1346,7 +1481,7 @@ function reviewCategoryOptions(categories, selected){
   return '<option value="">Kategorie wählen</option>'+categories.map(category=>'<option value="'+esc(category.key)+'"'+(category.key===selected?' selected':'')+'>'+esc(category.group)+' · '+esc(category.name)+'</option>').join("");
 }
 function setReviewFilter(kind){
-  reviewFilter=["all","high","paypal","amazon","none"].includes(kind)?kind:"all";
+  reviewFilter=["all","high","ai","paypal","amazon","none"].includes(kind)?kind:"all";
   if(currentReviewData)renderReview(currentReviewData);
 }
 function setReviewSearch(value){
@@ -1359,12 +1494,13 @@ function setReviewSearch(value){
 }
 function reviewMatchesFilter(line){
   if(reviewFilter==="high"&&!(line.suggestion&&line.suggestion.confidence==="high"))return false;
+  if(reviewFilter==="ai"&&!(line.suggestion?.source==="ai"||line.aiReview))return false;
   if(reviewFilter==="paypal"&&!line.suggestedPayee&&!/paypal/i.test((line.displayMerchant||line.merchant)+" "+(line.notes||"")))return false;
   if(reviewFilter==="amazon"&&!/amazon|amzn/i.test((line.displayMerchant||line.merchant)+" "+(line.notes||"")))return false;
-  if(reviewFilter==="none"&&Boolean(line.suggestion))return false;
+  if(reviewFilter==="none"&&Boolean(line.suggestion&&line.suggestion.confidence!=="low"))return false;
   if(reviewSearch.trim()){
     const q=reviewSearch.trim().toLocaleLowerCase("de-DE");
-    const hay=[line.suggestedPayee||"",line.merchant||"",line.displayMerchant||"",line.notes||"",line.accountLabel||"",line.date||"",line.suggestion?.categoryLabel||""].join(" ").toLocaleLowerCase("de-DE");
+    const hay=[line.suggestedPayee||"",line.merchant||"",line.displayMerchant||"",line.notes||"",line.accountLabel||"",line.date||"",line.suggestion?.categoryLabel||"",line.aiReview?.reason||""].join(" ").toLocaleLowerCase("de-DE");
     if(!hay.includes(q))return false;
   }
   return true;
@@ -1412,7 +1548,10 @@ function renderReview(data){
   const windowBar='<section class="analysis-toolbar" aria-label="Prüffenster"><label>Zeitraum<select id="review-months" data-fh-change="setReviewMonths(this.value)"><option value="3"'+(months===3?' selected':'')+'>3 Monate</option><option value="6"'+(months===6?' selected':'')+'>6 Monate</option><option value="12"'+(months===12?' selected':'')+'>12 Monate</option><option value="24"'+(months===24?' selected':'')+'>24 Monate</option></select><small>'+esc(data.window?.startDate||'')+'–'+esc(data.window?.endDate||'')+'</small></label></section>';
   const summary='<section class="recurring-summary" aria-label="Offene Prüfungen"><div><span>Offen gesamt</span><strong>'+data.counts.open+'</strong></div><div><span>Ausgaben ohne Kategorie</span><strong>'+(data.counts.uncategorizedExpenses??data.counts.uncategorized)+'</strong></div><div><span>Einnahmen ohne Kategorie</span><strong>'+(data.counts.uncategorizedIncome??0)+'</strong></div><div><span>Regelmäßige / Maßnahmen</span><strong>'+data.counts.recurringOpen+' / '+data.counts.optimizationsOpen+'</strong></div></section>';
   const highSuggestedCount=data.counts.suggestedHigh??(data.uncategorized||[]).filter(line=>line.suggestion&&line.suggestion.confidence==="high").length;
-  const batchBar=highSuggestedCount>0&&document.body.dataset.role!=="viewer"?'<section class="analysis-toolbar review-batch-bar" aria-label="Automatische Kategorievorschläge"><div><strong>'+highSuggestedCount+' sichere Vorschläge aus Historie &amp; PayPal-Verwendungszweck</strong><small>Nur eindeutige Treffer (≥ 2× &amp; ≥ 80 % Konsistenz); PayPal-P2P &amp; Amazon bleiben unberührt.</small></div><button class="button" id="review-batch-apply" type="button" data-fh-click="applyReviewBatchSuggestions()">Alle '+Math.min(highSuggestedCount,200)+' sicheren Vorschläge in Actual übernehmen</button></section>':'';
+  const aiSuggestedCount=data.counts.aiSuggested??(data.uncategorized||[]).filter(line=>line.suggestion?.source==="ai"&&line.suggestion.confidence!=="low").length;
+  const batchBar=highSuggestedCount>0&&document.body.dataset.role!=="viewer"?'<section class="analysis-toolbar review-batch-bar" aria-label="Automatische Kategorievorschläge"><div><strong>'+highSuggestedCount+' sichere Vorschläge aus Historie, PayPal &amp; KI</strong><small>Nur eindeutige Treffer (Historie ≥ 80 % oder KI ≥ 90 %); Amazon &amp; PayPal-P2P bleiben manuell.</small></div><button class="button" id="review-batch-apply" type="button" data-fh-click="applyReviewBatchSuggestions()">Alle '+Math.min(highSuggestedCount,200)+' sicheren Vorschläge in Actual übernehmen</button></section>':'';
+  const aiAutoItems=(data.aiAutoApplied||[]).slice(0,15);
+  const aiAutoAudit=aiAutoItems.length?'<details class="work-section review-ai-audit"><summary><span><strong>KI automatisch zugeordnet</strong><small>Hohe Konfidenz (≥ '+(data.reviewAiConfig?.autoApplyMinConfidence??90)+' %) · jederzeit in Actual änderbar</small></span><b>'+aiAutoItems.length+'</b>'+icons.chevron+'</summary><div class="work-section-body"><div class="ai-audit-list">'+aiAutoItems.map(item=>'<div class="ai-audit-row"><div><strong>'+esc(item.payeeSuggestion||item.categoryLabel||item.lineId)+'</strong><span>'+esc(item.reason)+'</span></div><em class="signal-pill signal-entry">'+esc(item.categoryLabel||"")+' · '+item.confidence+' %</em></div>').join("")+'</div></div></details>':'';
   const bookingRow=(line,income)=>{
     const fieldId=esc(line.id);
     const cats=(data.categories||[]).filter(category=>income?category.isIncome:!category.isIncome);
@@ -1420,22 +1559,46 @@ function renderReview(data){
     const aliasValue=line.suggestedPayee||line.merchant;
     const hintParts=[];
     if(line.suggestedPayee)hintParts.push('PayPal → '+line.suggestedPayee);
-    if(line.suggestion)hintParts.push((line.suggestion.confidence==="high"?'Sicherer Vorschlag: ':'Vorschlag: ')+line.suggestion.categoryLabel+' ('+line.suggestion.matchCount+'×)');
-    const hint=hintParts.length?'<small class="review-suggestion-hint">'+esc(hintParts.join(' · '))+'</small>':'';
+    if(line.suggestion){
+      if(line.suggestion.source==="ai"){
+        const pct=line.suggestion.confidenceScore!=null?' ('+line.suggestion.confidenceScore+' %)':'';
+        hintParts.push('KI: '+line.suggestion.categoryLabel+pct);
+      }else{
+        hintParts.push((line.suggestion.confidence==="high"?'Sicherer Vorschlag: ':'Vorschlag: ')+line.suggestion.categoryLabel+' ('+line.suggestion.matchCount+'×)');
+      }
+    }else if(line.aiReview){
+      hintParts.push('KI: unklar ('+line.aiReview.confidence+' %) — bitte manuell prüfen');
+    }
+    const aiPill=line.aiReview?'<button type="button" class="ai-reason-btn signal-pill '+(line.aiReview.confidenceLevel==="high"?'signal-entry':line.aiReview.confidenceLevel==="medium"?'signal-near-entry':'signal-stale')+'" data-fh-click="openAiReasonDrawer(&quot;'+esc(line.id)+'&quot;)" title="KI-Begründung im Detailbereich anzeigen">KI · '+line.aiReview.confidence+' %</button>':'';
+    const hint=hintParts.length||aiPill?'<div class="review-hint-line">'+(hintParts.length?'<small class="review-suggestion-hint">'+esc(hintParts.join(' · '))+'</small>':'')+aiPill+'</div>':'';
     return '<article class="review-booking"><div><strong>'+esc(line.suggestedPayee||line.merchant)+'</strong><span>'+esc(formatDate(line.date))+' · '+esc(line.accountLabel)+(line.notes?' · '+esc(line.notes):'')+'</span>'+hint+'</div><strong>'+(income?'+':'')+money(line.amountMinor)+'</strong><label>Actual-Kategorie<select id="review-category-'+fieldId+'" autocomplete="off">'+reviewCategoryOptions(cats,selectedCategory)+'</select></label><label>Händler bündeln als<input id="review-alias-'+fieldId+'" value="'+esc(aliasValue)+'" maxlength="80"></label><button class="button" id="review-save-'+fieldId+'" type="button" data-fh-click="saveReviewTransaction(&quot;'+esc(line.id)+'&quot;)">In Actual speichern</button></article>';
   };
   const allUncat=data.uncategorized||[];
   const paypalCount=allUncat.filter(line=>Boolean(line.suggestedPayee)||/paypal/i.test((line.displayMerchant||line.merchant)+" "+(line.notes||""))).length;
   const amazonCount=allUncat.filter(line=>/amazon|amzn/i.test((line.displayMerchant||line.merchant)+" "+(line.notes||""))).length;
-  const noSuggCount=allUncat.filter(line=>!line.suggestion).length;
+  const noSuggCount=allUncat.filter(line=>!line.suggestion||line.suggestion.confidence==="low").length;
   const filterPills=[
     ["all","Alle ("+allUncat.length+")"],
     ["high","Sichere Vorschläge ("+highSuggestedCount+")"],
+    ["ai","KI-Vorschläge ("+aiSuggestedCount+")"],
     ["paypal","PayPal ("+paypalCount+")"],
     ["amazon","Amazon ("+amazonCount+")"],
-    ["none","Ohne Vorschlag ("+noSuggCount+")"]
+    ["none","Unklar / Manuell ("+noSuggCount+")"]
   ].map(([key,label])=>'<button type="button" class="filter-pill'+(reviewFilter===key?' is-active':'')+'" aria-pressed="'+String(reviewFilter===key)+'" data-fh-click="setReviewFilter(&quot;'+key+'&quot;)">'+label+'</button>').join("");
   const reviewFilterBar=allUncat.length>0?'<section class="review-filter-bar" aria-label="Offene Buchungen filtern"><div class="filter-pills">'+filterPills+'</div><input id="review-search-input" type="search" value="'+esc(reviewSearch)+'" placeholder="Händler, Verwendungszweck oder Datum filtern …" data-fh-input="setReviewSearch(this.value)"></section>':'';
+  // Backlog helper: group repeated non-opaque merchants (>= 2 open bookings) for 1-click group categorization
+  const groupBuckets=new Map();
+  for(const line of allUncat){
+    const label=String(line.suggestedPayee||line.merchant||"").trim();
+    if(!label||/paypal europe|amazon|private gegenpartei|bargeld/i.test(label))continue;
+    const gid=reviewGroupId(line);
+    const entry=groupBuckets.get(gid)||{gid,label,income:line.direction==="income",count:0,totalMinor:0,suggestedCategory:line.suggestion?.categoryKey||""};
+    entry.count+=1;entry.totalMinor+=Number(line.amountMinor||0);
+    if(!entry.suggestedCategory&&line.suggestion?.categoryKey)entry.suggestedCategory=line.suggestion.categoryKey;
+    groupBuckets.set(gid,entry);
+  }
+  const repeatedGroups=[...groupBuckets.values()].filter(g=>g.count>=2).sort((a,b)=>b.count-a.count).slice(0,8);
+  const backlogGroups=repeatedGroups.length&&document.body.dataset.role!=="viewer"?'<details class="work-section review-backlog-groups"><summary><span><strong>Backlog-Abkürzung: Mehrfach-Händler bündeln</strong><small>Ordne alle offenen Buchungen desselben Händlers mit einem Klick zu.</small></span><b>'+repeatedGroups.length+' Gruppen</b>'+icons.chevron+'</summary><div class="work-section-body"><div class="backlog-group-list">'+repeatedGroups.map(g=>{const cats=(data.categories||[]).filter(c=>g.income?c.isIncome:!c.isIncome);return '<div class="backlog-group-row"><div><strong>'+esc(g.label)+'</strong><span>'+g.count+' Buchungen · Summe '+money(g.totalMinor)+'</span></div><select id="review-group-cat-'+esc(g.gid)+'" aria-label="Kategorie für '+esc(g.label)+'">'+reviewCategoryOptions(cats,g.suggestedCategory)+'</select><button type="button" class="button secondary" data-fh-click="applyMerchantGroupCategory(&quot;'+esc(g.gid)+'&quot;)">Alle '+g.count+' zuordnen</button></div>';}).join("")+'</div></div></details>':'';
   const currentMonth=data.window?.currentMonth||"";
   const partition=(rows,current)=>(rows||[]).filter(reviewMatchesFilter).filter(line=>String(line.date||"").startsWith(currentMonth)===current);
   const periodRows=(rows,income,current)=>{
@@ -1457,9 +1620,9 @@ function renderReview(data){
   }).join("")||'<div class="empty">Keine offenen Maßnahmen. Bestätige zuerst gestaltbare oder vermeidbare Ausgaben.</div>';
   const actions='<details class="work-section"><summary><span><strong>Maßnahmen</strong><small>Zweiter Schritt nach der Einordnung.</small></span><b>'+data.counts.optimizationsOpen+'</b>'+icons.chevron+'</summary><div class="work-section-body optimization-list">'+actionItems+'</div></details>';
   const management='<details class="management review-management"><summary>Prüfen verwalten</summary><div class="management-body">'+windowBar+closeBar+taxonomy+rulesBox+'</div></details>';
-  document.getElementById("dashboard").innerHTML=window.FinanceMonthCheck.tabs(false)+summary+batchBar+bookings+recurring+actions+management;
+  document.getElementById("dashboard").innerHTML=window.FinanceMonthCheck.tabs(false)+summary+batchBar+backlogGroups+bookings+aiAutoAudit+recurring+actions+management;
   document.getElementById("dashboard").setAttribute("aria-busy","false");
-  latestBadges={...(latestBadges||{}),reviewUncategorized:data.counts.uncategorized,reviewSuggestedHigh:highSuggestedCount};
+  latestBadges={...(latestBadges||{}),reviewUncategorized:data.counts.uncategorized,reviewSuggestedHigh:highSuggestedCount,reviewAiSuggested:aiSuggestedCount};
   applyNavBadges(latestBadges);
 }
 function fillNamedScenarios(selected){const select=document.getElementById("named-scenario");if(!select||!window.namedScenarios)return;select.innerHTML='<option value="">Aktuelles Labor</option>'+window.namedScenarios.map(item=>'<option value="'+esc(item.id)+'"'+(item.id===selected?' selected':'')+'>'+esc(item.name)+'</option>').join("");}
@@ -1737,9 +1900,11 @@ function appendBrowserSessions(){
 function renderHeader(view){
   const content={
     overview:{title:"Übersicht",subtitle:"Finanzen, Vermögen und offene Punkte auf einen Blick."},
-    spending:{title:"Ausgaben",subtitle:"Kategorien und zugehörige Buchungen nachvollziehen."},
+    spending:{title:"Cashflow · Ausgaben",subtitle:"Kategorien und zugehörige Buchungen nachvollziehen."},
     assets:{title:"Vermögen",subtitle:"Konten, Anlagen und Vorsorge mit nachvollziehbaren Stichtagen."},
-    review:{title:"Prüfen",subtitle:"Eine Inbox für offene Buchungen, regelmäßige Ausgaben und Maßnahmen."},
+    review:{title:"Prüfen",subtitle:"Aufgaben-Inbox für offene Buchungen, KI-Vorschläge und Maßnahmen."},
+    "month-close":{title:"Monatsabschluss",subtitle:"Geführter 5-Minuten-Ablauf: Datenstand, Buchungen, Abgleich und Abschluss."},
+    investments:{title:"Investment-Cockpit",subtitle:"Aktive Preiszonen-Signale, Thesen und Quellen im Detail-Drawer."},
     lab:{title:"Planen",subtitle:"Finanzielle Entscheidungen über 20 Jahre als nachvollziehbare Szenarien vergleichen."},
     analyses:{title:"Analysen",subtitle:"Ausgaben verstehen und Veränderungen nachvollziehen."},
     status:{title:"Datenstatus",subtitle:"Aktualität, offene Aufgaben und Systemzustand auf einen Blick."}
@@ -1783,7 +1948,7 @@ async function refresh(force=false){
   const view=activeView();
   const button=document.getElementById("refresh-button");
   renderHeader(view);renderNavigation();renderLoading(view);
-  const loadingLabel=view==="overview"?"Übersicht":view==="spending"?"Ausgaben":view==="assets"?"Vermögen":view==="review"?"Prüfen":view==="lab"?"Planung":view==="analyses"?"Analyse":view==="pension"?"Renteninformationen":view==="sutor"?"Sutor Riester":"Datenstatus";
+  const loadingLabel=view==="overview"?"Übersicht":view==="spending"?"Cashflow":view==="assets"?"Vermögen":view==="review"?"Prüfen":view==="month-close"?"Monatsabschluss":view==="investments"?"Investment-Cockpit":view==="lab"?"Planung":view==="analyses"?"Analyse":view==="pension"?"Renteninformationen":view==="sutor"?"Sutor Riester":"Datenstatus";
   button.disabled=true;msg(loadingLabel+" wird aktualisiert …");
   try{
     if(view==="overview"){
@@ -1824,6 +1989,10 @@ async function refresh(force=false){
       if(force)params.set("refresh","1");
       const data=await call("/api/dashboard/review"+(params.toString()?"?"+params:""));renderReview(data);
       }
+    }else if(view==="month-close"){
+      await window.FinanceMonthClose.mount({call,msg,force});
+    }else if(view==="investments"){
+      const data=await call("/api/dashboard/investment-newsletters?limit=500");renderInvestmentNewsletters(data);
     }else if(view==="lab"){
       const selection=analysisSelection();
       const params=new URLSearchParams();
@@ -1884,7 +2053,7 @@ async function refresh(force=false){
     }
     msg("");
   }
-  catch(error){if(generation!==refreshGeneration||error.name==="AbortError")return;if(view==="spending")renderSpendingError(error);else if(view==="assets")renderAssetsError(error);else if(view==="review")renderReviewError(error);else if(view==="lab")renderDecisionLabError(error);else if(view==="analyses"&&analysisSelection().view==="crypto-origin-tax")renderCryptoError(error);else if(view==="analyses"&&analysisSelection().view==="investment-newsletters"){document.getElementById("dashboard").innerHTML=expenseState("Nicht verfügbar","Das Investment-Cockpit konnte nicht geladen werden.","refresh(true)","Erneut versuchen");msg(error.message,true)}else if(view==="analyses")renderAnalysesError(error);else{msg(error.message,true);document.getElementById("dashboard").setAttribute("aria-busy","false")}}
+  catch(error){if(generation!==refreshGeneration||error.name==="AbortError")return;if(view==="spending")renderSpendingError(error);else if(view==="assets")renderAssetsError(error);else if(view==="review")renderReviewError(error);else if(view==="lab")renderDecisionLabError(error);else if(view==="analyses"&&analysisSelection().view==="crypto-origin-tax")renderCryptoError(error);else if(view==="investments"||(view==="analyses"&&analysisSelection().view==="investment-newsletters")){document.getElementById("dashboard").innerHTML=expenseState("Nicht verfügbar","Das Investment-Cockpit konnte nicht geladen werden.","refresh(true)","Erneut versuchen");msg(error.message,true)}else if(view==="analyses")renderAnalysesError(error);else{msg(error.message,true);document.getElementById("dashboard").setAttribute("aria-busy","false")}}
   finally{if(generation===refreshGeneration)button.disabled=false}
 }
 async function wait(ms){return new Promise(resolve=>setTimeout(resolve,ms))}

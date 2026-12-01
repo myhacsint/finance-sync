@@ -107,7 +107,19 @@ export function loadConfig(): AppConfig {
       fire: parsed.analysis.fire ? { ...parsed.analysis.fire } : undefined
     } : undefined,
     sources: parsed.sources ?? [],
-    physicalAssets: parsed.physicalAssets ?? []
+    physicalAssets: parsed.physicalAssets ?? [],
+    reviewAi: parsed.reviewAi ? {
+      enabled: Boolean(parsed.reviewAi.enabled),
+      autoApplyMinConfidence: Number.isFinite(parsed.reviewAi.autoApplyMinConfidence)
+        ? Math.max(70, Math.min(100, Math.round(Number(parsed.reviewAi.autoApplyMinConfidence))))
+        : 90,
+      autoApplyMaxAmountMinor: Number.isFinite(parsed.reviewAi.autoApplyMaxAmountMinor)
+        ? Math.max(100, Math.min(10_000_000, Math.round(Number(parsed.reviewAi.autoApplyMaxAmountMinor))))
+        : 50_000,
+      model: parsed.reviewAi.model?.trim() || undefined,
+      fallbackModel: parsed.reviewAi.fallbackModel?.trim() || undefined,
+      reasoningEffort: parsed.reviewAi.reasoningEffort?.trim() || undefined
+    } : undefined
   };
 }
 

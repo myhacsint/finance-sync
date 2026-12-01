@@ -25,13 +25,18 @@ export function renderUi(publicBaseUrl?: string, role?: SessionRole, oidcEnabled
   <title>Übersicht · Finance Hub</title>
   <link rel="stylesheet" href="/assets/app.css?v=${assetHash("app.css")}">
 </head>
-<body data-role="${role ?? "guest"}">
+<body class="density-compact" data-role="${role ?? "guest"}">
   <a class="skip-link" href="#main-content">Zum Inhalt springen</a>
   <div class="app">
     <aside class="sidebar" aria-label="Hauptnavigation">
       <div class="brand"><img src="/assets/finance-hub-mark.png" alt="" width="34" height="34" fetchpriority="high"><div><strong>Finance Hub</strong><span>Privater Finanzbereich</span></div></div>
+      <button class="cmdk-trigger" type="button" data-fh-click="openCmdk()" aria-label="Schnellsprung öffnen"><span>⌕ Schnellsprung …</span><kbd>⌘K</kbd></button>
       <nav><ul class="nav-list" id="desktop-nav"></ul></nav>
       <div class="nav-spacer"></div>
+      <div class="side-prefs" aria-label="Darstellung">
+        <button class="side-pref-btn" type="button" data-fh-click="toggleDensity()" title="Ansichtsdichte umschalten"><span>Dichte</span><strong data-fh-density-label>Kompakt</strong></button>
+        <button class="side-pref-btn" type="button" data-fh-click="cycleTheme()" title="Farbschema wechseln"><span>Theme</span><strong data-fh-theme-label>Dunkel</strong></button>
+      </div>
       <div class="side-links" aria-label="Verbundene Anwendungen">
         <a class="nav-item" href="${actualUrl}" target="_blank" rel="noopener noreferrer" title="Actual Budget in einem neuen Tab öffnen">Actual Budget</a>
         <a class="nav-item" href="${ghostfolioUrl}" target="_blank" rel="noopener noreferrer" title="Ghostfolio in einem neuen Tab öffnen">Ghostfolio</a>
@@ -41,9 +46,12 @@ export function renderUi(publicBaseUrl?: string, role?: SessionRole, oidcEnabled
       <div class="content-inner">
         <header class="page-header">
           <div><p class="eyebrow" id="page-eyebrow" hidden>Finance Hub</p><h1 id="page-title">Übersicht</h1><p class="subtitle" id="page-subtitle">Finanzen, Vermögen und offene Punkte auf einen Blick.</p>${role === "viewer" ? '<span class="viewer-badge">Nur lesen</span>' : ""}</div>
-          <button class="button quiet" id="refresh-button" type="button" data-fh-click="headerAction()" aria-label="Übersicht aktualisieren">
-            <span aria-hidden="true">↻</span><span class="desktop-label">Aktualisieren</span>
-          </button>
+          <div class="header-actions">
+            <button class="button quiet header-cmdk-btn" type="button" data-fh-click="openCmdk()" aria-label="Schnellsprung öffnen" title="Schnellsprung (⌘K / Strg+K)"><span aria-hidden="true">⌕</span><span class="desktop-label">⌘K</span></button>
+            <button class="button quiet" id="refresh-button" type="button" data-fh-click="headerAction()" aria-label="Übersicht aktualisieren">
+              <span aria-hidden="true">↻</span><span class="desktop-label">Aktualisieren</span>
+            </button>
+          </div>
         </header>
         <div id="message" class="notice" role="status" aria-live="polite"></div>
         <section class="token-request" id="token-request" aria-hidden="true" aria-labelledby="token-request-title">
@@ -71,7 +79,9 @@ export function renderUi(publicBaseUrl?: string, role?: SessionRole, oidcEnabled
     <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile Hauptnavigation"></nav>
   </div>
 <script src="/assets/ui-actions.js?v=${assetHash("ui-actions.js")}" defer></script>
+<script src="/assets/shell-enhancements.js?v=${assetHash("shell-enhancements.js")}" defer></script>
 <script src="/assets/month-check.js?v=${assetHash("month-check.js")}" defer></script>
+<script src="/assets/month-close.js?v=${assetHash("month-close.js")}" defer></script>
 <script src="/assets/saved-views.js?v=${assetHash("saved-views.js")}" defer></script>
 <script src="/assets/card-upload.js?v=${assetHash("card-upload.js")}" defer></script>
 <script src="/assets/payment-paths.js?v=${assetHash("payment-paths.js")}" defer></script>
