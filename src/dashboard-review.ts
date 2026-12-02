@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RecurringExpenseDecision, TransactionAiSuggestionRecord } from "./types.js";
 import type { SpendingLine } from "./dashboard-spending.js";
+import { isCrossIntermediaryAlias } from "./paypal-memo.js";
 
 export const REVIEW_TAXONOMY: RecurringExpenseDecision[] = [
   "GRUNDBEDARF",
@@ -101,7 +102,11 @@ export function applyMerchantAliases(
   const map = new Map(aliases.map((alias) => [alias.fromKey, alias.toLabel]));
   return lines.map((item) => {
     const toLabel = map.get(item.merchantKey);
-    return toLabel ? { ...item, merchant: toLabel } : item;
+    if (!toLabel) return item;
+    if (isCrossIntermediaryAlias(item.displayMerchant || item.merchant, toLabel)) {
+      return item;
+    }
+    return { ...item, merchant: toLabel };
   });
 }
 

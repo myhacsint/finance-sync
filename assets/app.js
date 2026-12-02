@@ -252,7 +252,8 @@ async function applyMerchantGroupCategory(groupKey){
   try{
     msg(matching.length+" Buchungen der Händlergruppe werden zugeordnet …");
     const items=matching.slice(0,200).map(line=>({lineId:line.id,categoryKey,payeeName:line.suggestedPayee||undefined}));
-    const data=await call("/api/dashboard/review/transactions/batch",{method:"PUT",body:JSON.stringify({items})});
+    const months=currentReviewData?.window?.months||undefined;
+    const data=await call("/api/dashboard/review/transactions/batch",{method:"PUT",body:JSON.stringify({items,months})});
     renderReview(data);requestAnimationFrame(()=>window.scrollTo(0,savedScrollY));
     msg((data.batchApplied??items.length)+" Buchungen in Actual zugeordnet.");
   }catch(error){msg(error.message,true);}
@@ -1721,14 +1722,22 @@ function reviewMatchesFilter(line){
   }
   return true;
 }
+function isOpaqueReviewLine(line){
+  if(line?.suggestedPayee)return true;
+  const raw=String(line?.displayMerchant||line?.merchant||"").toLocaleLowerCase("de-DE");
+  return /\b(?:paypal|amazon|amzn|adyen|klarna|stripe|sumup|mollie|bargeld|unbekannter händler|unbekannte einnahme|private gegenpartei)\b/.test(raw);
+}
 async function saveReviewTransaction(lineId){
   const categoryKey=document.getElementById("review-category-"+lineId)?.value||"";
-  const aliasTo=(document.getElementById("review-alias-"+lineId)?.value||"").trim();
+  const aliasInput=document.getElementById("review-alias-"+lineId);
+  const aliasTo=(aliasInput?.value||"").trim();
+  const singleOnly=aliasInput?.dataset?.singleBooking==="1";
+  const months=currentReviewData?.window?.months||undefined;
   const button=document.getElementById("review-save-"+lineId);
   const savedScrollY=window.scrollY;
   try{
     if(button)button.disabled=true;msg("Buchung wird in Actual gespeichert …");
-    const data=await call("/api/dashboard/review/transaction",{method:"PUT",body:JSON.stringify({lineId,categoryKey:categoryKey||undefined,aliasTo:aliasTo||undefined,payeeName:aliasTo||undefined})});
+    const data=await call("/api/dashboard/review/transaction",{method:"PUT",body:JSON.stringify({lineId,categoryKey:categoryKey||undefined,aliasTo:(!singleOnly&&aliasTo)?aliasTo:undefined,payeeName:aliasTo||undefined,months})});
     renderReview(data);requestAnimationFrame(()=>window.scrollTo(0,savedScrollY));msg("In Actual gespeichert.");
   }catch(error){msg(error.message,true);if(button)button.disabled=false}
 }
@@ -1736,10 +1745,11 @@ async function applyReviewBatchSuggestions(){
   const list=(currentReviewData?.uncategorized||[]).filter(line=>line.suggestion&&line.suggestion.confidence==="high");
   if(!list.length){msg("Keine sicheren Vorschläge vorhanden.");return;}
   const button=document.getElementById("review-batch-apply");
+  const months=currentReviewData?.window?.months||undefined;
   try{
     if(button)button.disabled=true;msg(list.length+" sichere Vorschläge werden in Actual gespeichert …");
     const items=list.slice(0,200).map(line=>({lineId:line.id,categoryKey:line.suggestion.categoryKey,payeeName:line.suggestedPayee||undefined}));
-    const data=await call("/api/dashboard/review/transactions/batch",{method:"PUT",body:JSON.stringify({items})});
+    const data=await call("/api/dashboard/review/transactions/batch",{method:"PUT",body:JSON.stringify({items,months})});
     renderReview(data);msg((data.batchApplied??items.length)+" Buchungen in Actual übernommen.");
   }catch(error){msg(error.message,true);if(button)button.disabled=false}
 }
@@ -1788,7 +1798,9 @@ function renderReview(data){
     const aiPill=line.aiReview?'<button type="button" class="ai-reason-btn signal-pill '+(line.aiReview.confidenceLevel==="high"?'signal-entry':line.aiReview.confidenceLevel==="medium"?'signal-near-entry':'signal-stale')+'" data-fh-click="openAiReasonDrawer(&quot;'+esc(line.id)+'&quot;)" title="KI-Begründung im Detailbereich anzeigen">KI · '+line.aiReview.confidence+' %</button>':'';
     const amazonPill=line.amazonMatch?'<button type="button" class="ai-reason-btn amazon-match-btn signal-pill '+(line.amazonMatch.ambiguous?'signal-target':'signal-near-entry')+'" data-fh-click="openAmazonMatchDrawer(&quot;'+esc(line.id)+'&quot;)" title="Bestellartikel im Detailbereich anzeigen">Amazon: '+esc(line.amazonMatch.summary)+'</button>':'';
     const hint=hintParts.length||aiPill||amazonPill?'<div class="review-hint-line">'+(hintParts.length?'<small class="review-suggestion-hint">'+esc(hintParts.join(' · '))+'</small>':'')+amazonPill+aiPill+'</div>':'';
-    return '<article class="review-booking"><div><strong>'+esc(line.suggestedPayee||line.merchant)+'</strong><span>'+esc(formatDate(line.date))+' · '+esc(line.accountLabel)+(line.notes?' · '+esc(line.notes):'')+'</span>'+hint+'</div><strong>'+(income?'+':'')+money(line.amountMinor)+'</strong><label>Actual-Kategorie<select id="review-category-'+fieldId+'" autocomplete="off">'+reviewCategoryOptions(cats,selectedCategory)+'</select></label><label>Händler bündeln als<input id="review-alias-'+fieldId+'" value="'+esc(aliasValue)+'" maxlength="80"></label><button class="button" id="review-save-'+fieldId+'" type="button" data-fh-click="saveReviewTransaction(&quot;'+esc(line.id)+'&quot;)">In Actual speichern</button></article>';
+    const singleOnly=isOpaqueReviewLine(line);
+    const aliasLabel=singleOnly?"Empfänger (nur diese Buchung)":"Händler bündeln als";
+    return '<article class="review-booking"><div><strong>'+esc(line.suggestedPayee||line.merchant)+'</strong><span>'+esc(formatDate(line.date))+' · '+esc(line.accountLabel)+(line.notes?' · '+esc(line.notes):'')+'</span>'+hint+'</div><strong>'+(income?'+':'')+money(line.amountMinor)+'</strong><label>Actual-Kategorie<select id="review-category-'+fieldId+'" autocomplete="off">'+reviewCategoryOptions(cats,selectedCategory)+'</select></label><label>'+aliasLabel+'<input id="review-alias-'+fieldId+'" value="'+esc(aliasValue)+'" data-single-booking="'+(singleOnly?'1':'0')+'" maxlength="80"></label><button class="button" id="review-save-'+fieldId+'" type="button" data-fh-click="saveReviewTransaction(&quot;'+esc(line.id)+'&quot;)">In Actual speichern</button></article>';
   };
   const allUncat=data.uncategorized||[];
   const paypalCount=allUncat.filter(line=>Boolean(line.suggestedPayee)||/paypal/i.test((line.displayMerchant||line.merchant)+" "+(line.notes||""))).length;

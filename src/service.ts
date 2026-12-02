@@ -120,6 +120,7 @@ import {
   updateActualReviewTransactionsBatch,
   type DashboardReview
 } from "./dashboard-review.js";
+import { canPersistMerchantAlias, isCrossIntermediaryAlias } from "./paypal-memo.js";
 import {
   matchAmazonOrdersToSpendingLines,
   parseAmazonOrdersCsv,
@@ -1163,13 +1164,14 @@ export class FinanceService {
     categoryKey?: string;
     payeeName?: string;
     aliasTo?: string;
+    months?: number;
   }): Promise<DashboardReview & {
     recurring: DashboardRecurringExpenses;
     optimizations: DashboardRecurringExpenseOptimizations;
     aliases: Array<{ fromKey: string; toLabel: string }>;
   }> {
     if (!this.config.actual?.enabled) throw new FinanceServiceError("Actual ist deaktiviert", 400);
-    const review = await this.getDashboardReview(false);
+    const review = await this.getDashboardReview(false, payload.months);
     const line = review.uncategorized.find((item) => item.id === payload.lineId)
       ?? [...this.reviewCache.values()].flatMap((entry) => entry.value.lines)
         .find((item) => item.id === payload.lineId);
@@ -1195,8 +1197,13 @@ export class FinanceService {
       password,
       loadApi: async () => await import("@actual-app/api") as never
     }));
-    if (payload.aliasTo?.trim()) {
-      const alias = payload.aliasTo.trim().slice(0, 80);
+    const rawAlias = payload.aliasTo?.trim();
+    if (
+      rawAlias
+      && canPersistMerchantAlias(line.displayMerchant || line.merchant, rawAlias, Boolean(line.suggestedPayee))
+      && canPersistMerchantAlias(line.merchant, rawAlias, Boolean(line.suggestedPayee))
+    ) {
+      const alias = rawAlias.slice(0, 80);
       this.db.setMerchantAlias(line.merchantKey, alias);
       this.db.setMerchantRule(line.displayMerchant || line.merchant, alias);
     }
@@ -1208,10 +1215,11 @@ export class FinanceService {
       }
     }
     this.invalidateReviewCaches();
-    return this.getDashboardReview(true);
+    return this.getDashboardReview(true, payload.months);
   }
 
   async applyReviewTransactionsBatch(payload: {
+    months?: number;
     items: Array<{
       lineId: string;
       categoryKey?: string;
@@ -1231,7 +1239,7 @@ export class FinanceService {
     if (payload.items.length > 200) {
       throw new FinanceServiceError("Maximal 200 Buchungen pro Sammelübernahme", 400);
     }
-    const review = await this.getDashboardReview(false);
+    const review = await this.getDashboardReview(false, payload.months);
     const allLines = new Map(
       [...this.reviewCache.values()].flatMap((entry) => entry.value.lines).map((item) => [item.id, item])
     );
@@ -1271,7 +1279,12 @@ export class FinanceService {
       loadApi: async () => await import("@actual-app/api") as never
     }));
     for (const item of prepared) {
-      if (item.aliasTo && item.aliasTo !== item.line.merchant) {
+      if (
+        item.aliasTo
+        && item.aliasTo !== item.line.merchant
+        && canPersistMerchantAlias(item.line.displayMerchant || item.line.merchant, item.aliasTo, Boolean(item.line.suggestedPayee))
+        && canPersistMerchantAlias(item.line.merchant, item.aliasTo, Boolean(item.line.suggestedPayee))
+      ) {
         const alias = item.aliasTo.slice(0, 80);
         this.db.setMerchantAlias(item.line.merchantKey, alias);
       }
@@ -1284,7 +1297,7 @@ export class FinanceService {
       }
     }
     this.invalidateReviewCaches();
-    const fresh = await this.getDashboardReview(true);
+    const fresh = await this.getDashboardReview(true, payload.months);
     return { ...fresh, batchApplied: result.updated };
   }
 
@@ -1364,7 +1377,15 @@ export class FinanceService {
   }
 
   saveMerchantRule(pattern: string, label: string) {
-    const saved = this.db.setMerchantRule(pattern.trim().slice(0, 80), label.trim().slice(0, 80));
+    const cleanPattern = pattern.trim().slice(0, 80);
+    const cleanLabel = label.trim().slice(0, 80);
+    if (isCrossIntermediaryAlias(cleanPattern, cleanLabel)) {
+      throw new FinanceServiceError(
+        "Zahlungsdienstleister (z. B. PayPal, Amazon) dürfen nicht global auf einen einzelnen Händler umgeleitet werden.",
+        400
+      );
+    }
+    const saved = this.db.setMerchantRule(cleanPattern, cleanLabel);
     this.invalidateReviewCaches();
     return saved;
   }

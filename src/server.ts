@@ -546,19 +546,24 @@ const server = createServer(async (req, res) => {
     if (req.method === "PUT" && url.pathname === "/api/dashboard/review/transaction") {
       const payload = await body(req, 8192).catch(() => {
         throw new FinanceServiceError("Ungültige Prüfanfrage", 400);
-      }) as { lineId?: string; categoryKey?: string; payeeName?: string; aliasTo?: string };
+      }) as { lineId?: string; categoryKey?: string; payeeName?: string; aliasTo?: string; months?: number };
       return json(res, 200, await service.applyReviewTransaction({
         lineId: String(payload.lineId ?? ""),
         categoryKey: payload.categoryKey,
         payeeName: payload.payeeName,
-        aliasTo: payload.aliasTo
+        aliasTo: payload.aliasTo,
+        months: payload.months != null ? Number(payload.months) : undefined
       }));
     }
     if (req.method === "PUT" && url.pathname === "/api/dashboard/review/transactions/batch") {
       const payload = await body(req, 131_072).catch(() => {
         throw new FinanceServiceError("Ungültige Sammel-Prüfanfrage", 400);
-      }) as { items?: Array<{ lineId?: string; categoryKey?: string; payeeName?: string; aliasTo?: string }> };
+      }) as {
+        months?: number;
+        items?: Array<{ lineId?: string; categoryKey?: string; payeeName?: string; aliasTo?: string }>;
+      };
       return json(res, 200, await service.applyReviewTransactionsBatch({
+        months: payload.months != null ? Number(payload.months) : undefined,
         items: Array.isArray(payload.items)
           ? payload.items.map((item) => ({
               lineId: String(item.lineId ?? ""),

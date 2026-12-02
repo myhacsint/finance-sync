@@ -73,14 +73,22 @@ test("Händleraliase bündeln sichtbare Namen ohne Originalbuchung zu verlieren"
   const grouped = applyMerchantAliases([
     line({ id: "a:a", merchantKey: "merchant-amz1", merchant: "Amazon EU SARL" }),
     line({ id: "b:b", merchantKey: "merchant-amz2", merchant: "Amazon Payments" }),
-    line({ id: "c:c", merchantKey: "merchant-other", merchant: "Lidl" })
+    line({ id: "c:c", merchantKey: "merchant-other", merchant: "Lidl" }),
+    line({
+      id: "d:d",
+      merchantKey: "merchant-pp",
+      merchant: "Paypal Europe S.A.R.L. Et Cie S.C.A",
+      displayMerchant: "Paypal Europe S.A.R.L. Et Cie S.C.A"
+    })
   ], [
     { fromKey: "merchant-amz1", toLabel: "Amazon" },
-    { fromKey: "merchant-amz2", toLabel: "Amazon" }
+    { fromKey: "merchant-amz2", toLabel: "Amazon" },
+    { fromKey: "merchant-pp", toLabel: "smartdomo" }
   ]);
   assert.equal(grouped[0].merchant, "Amazon");
   assert.equal(grouped[1].merchant, "Amazon");
   assert.equal(grouped[2].merchant, "Lidl");
+  assert.equal(grouped[3].merchant, "Paypal Europe S.A.R.L. Et Cie S.C.A");
   assert.equal(grouped[0].merchantKey, "merchant-amz1");
 });
 
