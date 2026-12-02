@@ -793,6 +793,12 @@ function wealthHistoryPoints(data,range){
   else start.setUTCFullYear(start.getUTCFullYear()-1);
   return points.filter(point=>new Date(point.date+"T12:00:00Z")>=start);
 }
+function fmtAxisEur(minor){
+  const eur=Number(minor||0)/100;
+  if(Math.abs(eur)>=1_000_000)return (eur/1_000_000).toFixed(2).replace(".",",")+" M€";
+  if(Math.abs(eur)>=10_000)return Math.round(eur/1_000)+" T€";
+  return Math.round(eur).toLocaleString("de-DE")+" €";
+}
 function renderWealthHistory(data){
   currentWealthHistory=data;
   const target=document.getElementById("wealth-history-content");
@@ -800,23 +806,69 @@ function renderWealthHistory(data){
   const points=wealthHistoryPoints(data,wealthHistoryRange);
   if(points.length<2){target.innerHTML='<div class="panel-unavailable"><p>Für diesen Zeitraum sind noch nicht genügend Werte vorhanden.</p></div>';return}
   const values=points.map(point=>Number(point.totalMinor));
-  const min=Math.min(...values),max=Math.max(...values),span=Math.max(1,max-min);
-  const x=index=>54+index/Math.max(1,points.length-1)*708;
-  const y=value=>224-(value-min)/span*184;
+  const rawMin=Math.min(...values),rawMax=Math.max(...values);
+  const pad=Math.max(100_000,Math.round((rawMax-rawMin)*0.12));
+  const min=Math.max(0,rawMin-pad),max=rawMax+pad,span=Math.max(1,max-min);
+  const W=760,H=230,padL=58,padR=16,padT=18,padB=32;
+  const x=index=>padL+index/Math.max(1,points.length-1)*(W-padL-padR);
+  const y=value=>padT+(H-padT-padB)*(1-(value-min)/span);
+  const allCoords=points.map((p,i)=>[x(i),y(p.totalMinor)]);
+  const fullLine="M"+allCoords.map(c=>c[0].toFixed(1)+","+c[1].toFixed(1)).join("L");
+  const areaPath=fullLine+"L"+allCoords.at(-1)[0].toFixed(1)+","+(H-padB)+"L"+allCoords[0][0].toFixed(1)+","+(H-padB)+"Z";
   const segments=[];let current=[];let lastQuality="";
   points.forEach((point,index)=>{if(lastQuality&&point.quality!==lastQuality){if(current.length>1)segments.push({quality:lastQuality,points:current});current=[current.at(-1),[x(index),y(point.totalMinor)]]}else current.push([x(index),y(point.totalMinor)]);lastQuality=point.quality});
   if(current.length>1)segments.push({quality:lastQuality,points:current});
-  const paths=segments.map(segment=>'<path class="wealth-history-line '+esc(segment.quality)+'" d="M'+segment.points.map(pair=>pair.map(value=>value.toFixed(1)).join(" ")).join("L")+'"/>').join("");
+  const paths=segments.map(segment=>'<path class="wealth-history-line '+esc(segment.quality)+'" d="M'+segment.points.map(pair=>pair.map(value=>value.toFixed(1)).join(",")).join("L")+'"/>').join("");
   const first=points[0],last=points.at(-1);
+  const delta=Number(last.totalMinor)-Number(first.totalMinor);
+  const pct=Number(first.totalMinor)>0?((delta/Number(first.totalMinor))*100).toFixed(1).replace(".",","):null;
+  const deltaTone=delta>0?"positive":delta<0?"negative":"neutral";
   const label='Vermögensentwicklung von '+formatDate(first.date)+' bis '+formatDate(last.date)+', von '+moneyWhole(first.totalMinor)+' auf '+moneyWhole(last.totalMinor)+'. Frühere unvollständige Abschnitte sind gestrichelt.';
-  const hitWidth=Math.max(8,708/Math.max(1,points.length));
+  const gridSteps=[0,0.333,0.666,1].map(r=>{
+    const gy=padT+(H-padT-padB)*r;
+    const gv=max-(max-min)*r;
+    return {gy,gv};
+  });
+  const gridLines=gridSteps.map(s=>'<line x1="'+padL+'" y1="'+s.gy.toFixed(1)+'" x2="'+(W-padR)+'" y2="'+s.gy.toFixed(1)+'"/>').join("");
+  const yLabels=gridSteps.map(s=>'<text x="'+(padL-8)+'" y="'+(s.gy+4).toFixed(1)+'" text-anchor="end">'+esc(fmtAxisEur(s.gv))+'</text>').join("");
+  const xLabelIndices=[0,Math.floor((points.length-1)/3),Math.floor(((points.length-1)*2)/3),points.length-1].filter((v,i,a)=>a.indexOf(v)===i);
+  const xLabels=xLabelIndices.map((idx,pos)=>{
+    const anchor=pos===0?"start":pos===xLabelIndices.length-1?"end":"middle";
+    return '<text x="'+x(idx).toFixed(1)+'" y="'+(H-8)+'" text-anchor="'+anchor+'">'+esc(formatDate(points[idx].date))+'</text>';
+  }).join("");
+  const showDots=points.length<=26;
+  const dots=showDots?points.map((p,i)=>'<circle class="wealth-point-dot" cx="'+x(i).toFixed(1)+'" cy="'+y(p.totalMinor).toFixed(1)+'" r="3.4"/>').join("")
+    :'<circle class="wealth-point-dot" cx="'+x(points.length-1).toFixed(1)+'" cy="'+y(last.totalMinor).toFixed(1)+'" r="4"/>';
+  const hitWidth=Math.max(8,(W-padL-padR)/Math.max(1,points.length));
   const hitTargets=points.map((point,index)=>{
     const px=x(index),py=y(point.totalMinor);
-    const tip=formatDate(point.date)+' · Gesamt '+moneyWhole(point.totalMinor)+' · Liquidität '+moneyWhole(point.cashMinor)+' · Anlagen '+moneyWhole(point.investmentsMinor);
-    return '<rect class="chart-hit" x="'+(px-hitWidth/2).toFixed(1)+'" y="28" width="'+hitWidth.toFixed(1)+'" height="202" data-tip="'+esc(tip)+'" data-cx="'+px.toFixed(1)+'" data-cy="'+py.toFixed(1)+'"/>';
+    const d=Number(point.totalMinor)-Number(first.totalMinor);
+    const tip=formatDate(point.date)+' · '+moneyWhole(point.totalMinor)+' ('+signedMoneyWhole(d)+') · Cash '+moneyWhole(point.cashMinor)+' · Anlagen '+moneyWhole(point.investmentsMinor);
+    return '<rect class="chart-hit" x="'+(px-hitWidth/2).toFixed(1)+'" y="'+padT+'" width="'+hitWidth.toFixed(1)+'" height="'+(H-padT-padB)+'" data-tip="'+esc(tip)+'" data-cx="'+px.toFixed(1)+'" data-cy="'+py.toFixed(1)+'"/>';
   }).join("");
   const rows=points.map(point=>'<tr><th>'+formatDate(point.date)+'</th><td>'+moneyWhole(point.totalMinor)+'</td><td>'+moneyWhole(point.cashMinor)+'</td><td>'+moneyWhole(point.investmentsMinor)+'</td><td>'+(point.quality==="measured"?'Gemessen':point.quality==="reconstructed"?'Rekonstruiert [SCHÄTZUNG]':'Unvollständig [SCHÄTZUNG]')+'</td></tr>').join("");
-  target.innerHTML='<div class="wealth-history-summary"><span>'+esc(formatDate(first.date))+'</span><strong>'+moneyWhole(last.totalMinor)+'</strong><span>'+signedMoneyWhole(last.totalMinor-first.totalMinor)+'</span></div><figure class="wealth-history-chart interactive-chart"><div class="chart-tooltip" aria-live="polite" hidden></div><svg viewBox="0 0 800 270" role="img" aria-label="'+esc(label)+'"><g class="wealth-history-grid"><path d="M54 40H762M54 132H762M54 224H762"/></g><g class="wealth-history-axis"><text x="46" y="44" text-anchor="end">'+numberWhole(max)+'</text><text x="46" y="136" text-anchor="end">'+numberWhole(Math.round((max+min)/2))+'</text><text x="46" y="228" text-anchor="end">'+numberWhole(min)+'</text><text x="54" y="254">'+esc(formatDate(first.date))+'</text><text x="762" y="254" text-anchor="end">'+esc(formatDate(last.date))+'</text></g>'+paths+'<line class="chart-crosshair" x1="0" y1="32" x2="0" y2="224" hidden/><circle class="chart-dot" cx="0" cy="0" r="4.5" hidden/>'+hitTargets+'</svg><figcaption>'+esc(data.coverage.note)+' <span class="comparison-estimate">[SCHÄTZUNG]</span></figcaption></figure><div class="wealth-history-legend"><span><i class="measured"></i>Gemessen</span><span><i class="reconstructed"></i>Rekonstruiert</span><span><i class="partial"></i>Unvollständig</span></div><div class="sr-only"><table><caption>'+esc(label)+'</caption><thead><tr><th>Datum</th><th>Gesamt</th><th>Liquidität</th><th>Anlagen</th><th>Datenqualität</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  const summaryPill=document.getElementById("wealth-history-delta-pill");
+  if(summaryPill){
+    summaryPill.className="delta-pill tone-"+deltaTone;
+    summaryPill.textContent=signedMoneyWhole(delta)+(pct!==null?' ('+(delta>=0?'+':'')+pct+' %)':'');
+    summaryPill.hidden=false;
+  }
+  target.innerHTML=
+    '<figure class="wealth-history-chart interactive-chart">'+
+      '<div class="chart-tooltip" aria-live="polite" hidden></div>'+
+      '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(label)+'">'+
+        '<defs><linearGradient id="fh-wealth-area-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--blue)" stop-opacity="0.28"/><stop offset="100%" stop-color="var(--blue)" stop-opacity="0.01"/></linearGradient></defs>'+
+        '<g class="wealth-history-grid">'+gridLines+'</g>'+
+        '<g class="wealth-history-axis">'+yLabels+xLabels+'</g>'+
+        '<path class="wealth-history-area" d="'+areaPath+'" fill="url(#fh-wealth-area-grad)"/>'+
+        paths+dots+
+        '<line class="chart-crosshair" x1="0" y1="'+padT+'" x2="0" y2="'+(H-padB)+'" hidden/>'+
+        '<circle class="chart-dot" cx="0" cy="0" r="5" hidden/>'+
+        hitTargets+
+      '</svg>'+
+      '<div class="wealth-history-foot"><div class="wealth-history-legend"><span><i class="measured"></i>Gemessen</span><span><i class="reconstructed"></i>Rekonstruiert</span><span><i class="partial"></i>Unvollständig</span></div><figcaption>'+esc(data.coverage.note)+'</figcaption></div>'+
+    '</figure>'+
+    '<div class="sr-only"><table><caption>'+esc(label)+'</caption><thead><tr><th>Datum</th><th>Gesamt</th><th>Liquidität</th><th>Anlagen</th><th>Datenqualität</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
 function setWealthHistoryRange(range){
   if(!["1m","ytd","1y","max"].includes(range))return;
@@ -856,7 +908,19 @@ function renderOverview(data,history){
   const comparisonPanel='<details class="wealth-comparison"><summary><span><strong>Vermögensentwicklung im Detail</strong><small>Seit abgeschlossenem Stichtag '+esc(formatDate(comparison.effectiveDate))+'</small></span>'+icons.chevron+'</summary><div class="wealth-comparison-grid">'+comparisonParts+'</div><p class="panel-footer"><a class="panel-link" href="?assetArea=all#/assets">Alle Vermögenspositionen ansehen</a></p></details>';
   const bridge=data.wealthBridge;
   const wealthBridge=bridge?'<details class="wealth-bridge"><summary><span><strong>Vermögensbrücke '+esc(analysisMonthLabel(bridge.month))+'</strong><small>Vom letzten Monatsende zum aktuellen Stand</small></span><strong>'+signedMoneyWhole(bridge.currentTotalMinor-bridge.previousTotalMinor)+'</strong>'+icons.chevron+'</summary><div class="wealth-bridge-flow"><div><span>Start</span><strong>'+moneyWhole(bridge.previousTotalMinor)+'</strong></div><div><span>Cashflow</span><strong class="'+(bridge.cashflowNetMinor<0?'tone-warning':'tone-ok')+'">'+signedMoneyWhole(bridge.cashflowNetMinor)+'</strong></div><div><span>Marktwerte &amp; Stichtage</span><strong class="'+(bridge.valuationAndOtherMinor<0?'tone-warning':'tone-ok')+'">'+signedMoneyWhole(bridge.valuationAndOtherMinor)+' '+analysisEstimate(true)+'</strong></div><div><span>Heute</span><strong>'+moneyWhole(bridge.currentTotalMinor)+'</strong></div></div><p>Die Restkomponente enthält Marktbewegungen sowie Bewertungs- und Stichtagsunterschiede. Sie ist keine behauptete reine Rendite.</p></details>':'';
-  const historyPanel='<details class="wealth-history" open><summary><span><strong>Vermögensverlauf</strong><small>Historie aus Actual, Ghostfolio und FinanceSync</small></span>'+icons.chevron+'</summary><div class="wealth-history-controls" role="group" aria-label="Zeitraum für Vermögensverlauf"><button type="button" data-wealth-range="1m" aria-pressed="false" data-fh-click="setWealthHistoryRange(\'1m\')">1 M.</button><button type="button" data-wealth-range="ytd" aria-pressed="false" data-fh-click="setWealthHistoryRange(\'ytd\')">YTD</button><button type="button" data-wealth-range="1y" aria-pressed="true" data-fh-click="setWealthHistoryRange(\'1y\')">1 J.</button><button type="button" data-wealth-range="max" aria-pressed="false" data-fh-click="setWealthHistoryRange(\'max\')">Max</button></div><div id="wealth-history-content" class="wealth-history-content" aria-live="polite"></div></details>';
+  const historyPanel=
+    '<section class="overview-panel overview-chart-card" aria-labelledby="wealth-history-title">'+
+      '<div class="panel-header chart-card-header">'+
+        '<div><div class="chart-title-row"><h2 id="wealth-history-title">Vermögensentwicklung</h2><span id="wealth-history-delta-pill" class="delta-pill" hidden></span></div><p class="cashflow-period">Bewege den Cursor oder tippe auf einen Punkt für Details</p></div>'+
+        '<div class="wealth-history-controls segmented-controls" role="group" aria-label="Zeitraum für Vermögensverlauf">'+
+          '<button type="button" data-wealth-range="1m" aria-pressed="'+String(wealthHistoryRange==="1m")+'" data-fh-click="setWealthHistoryRange(\'1m\')">1 M.</button>'+
+          '<button type="button" data-wealth-range="ytd" aria-pressed="'+String(wealthHistoryRange==="ytd")+'" data-fh-click="setWealthHistoryRange(\'ytd\')">YTD</button>'+
+          '<button type="button" data-wealth-range="1y" aria-pressed="'+String(wealthHistoryRange==="1y")+'" data-fh-click="setWealthHistoryRange(\'1y\')">1 J.</button>'+
+          '<button type="button" data-wealth-range="max" aria-pressed="'+String(wealthHistoryRange==="max")+'" data-fh-click="setWealthHistoryRange(\'max\')">Max</button>'+
+        '</div>'+
+      '</div>'+
+      '<div id="wealth-history-content" class="wealth-history-content" aria-live="polite"></div>'+
+    '</section>';
   const months=data.cashflow.months||[];
   const selection=cashflowSelection();
   const range=data.cashflow.range||{months:months.length||selection.months,offset:selection.offset,start:months.at(0)?.key,end:months.at(-1)?.key,endPartial:Boolean(months.at(-1)?.partial)};
@@ -876,9 +940,10 @@ function renderOverview(data,history){
     <div class="sr-only"><table><caption>Geldfluss: '+esc(rangeAccessible)+'</caption><thead><tr><th>Monat</th><th>Einnahmen</th><th>Ausgaben</th></tr></thead><tbody>'+chartTable+'</tbody></table></div>'
     :'<div class="panel-unavailable"><p>Geldfluss ist momentan nicht verfügbar.<br>Beim Aktualisieren wird der Abruf erneut versucht.</p></div>';
   const allocation=data.investments.allocation||[];
-  const allocationMax=Math.max(1,...allocation.map(item=>item.amountMinor));
-  const allocationRows=allocation.length?allocation.map((item,idx)=>'\
-    <button type="button" class="allocation-row allocation-row-btn" data-fh-click="openAllocationDrawer('+idx+')"><span>'+esc(item.label)+'</span><span class="allocation-track" aria-hidden="true"><i style="--width:'+item.amountMinor/allocationMax*100+'%"></i></span><strong>'+moneyWhole(item.amountMinor)+'</strong></button>').join("")
+  const allocColors=["var(--chart-1,#3b82f6)","var(--chart-2,#10b981)","var(--chart-3,#f59e0b)","var(--chart-4,#a855f7)","var(--chart-5,#ec4899)","var(--chart-6,#06b6d4)"];
+  const allocationTotal=Math.max(1,allocation.reduce((s,item)=>s+Math.max(0,Number(item.amountMinor||0)),0));
+  const allocationBar=allocation.length?'<div class="allocation-segmented-bar" aria-hidden="true">'+allocation.map((item,idx)=>{const share=Math.max(1.5,Number(item.amountMinor||0)/allocationTotal*100);return '<span style="width:'+share.toFixed(1)+'%;background:'+allocColors[idx%allocColors.length]+'" title="'+esc(item.label)+'"></span>';}).join("")+'</div>':'';
+  const allocationRows=allocation.length?allocationBar+allocation.map((item,idx)=>{const share=(Number(item.amountMinor||0)/allocationTotal*100).toFixed(1).replace(".",",");return '<button type="button" class="allocation-row allocation-row-btn modern-alloc-row" data-fh-click="openAllocationDrawer('+idx+')"><span class="alloc-name"><i class="alloc-dot" style="background:'+allocColors[idx%allocColors.length]+'"></i>'+esc(item.label)+'</span><span class="alloc-share">'+share+' %</span><strong>'+moneyWhole(item.amountMinor)+'</strong></button>';}).join("")
     :'<div class="panel-unavailable"><p>Die Vermögensaufteilung ist momentan nicht verfügbar.</p></div>';
   const categories=data.spending.categories||[];
   const selectedSpendingOffset=Number.isInteger(data.spending.monthOffset)?data.spending.monthOffset:spendingSelection().offset;
@@ -907,17 +972,30 @@ function renderOverview(data,history){
     return '<div class="freshness-row">'+icon+'<div class="freshness-label"><strong>'+esc(item.label)+'</strong><span>· '+esc(detail)+'</span></div><div class="freshness-status tone-'+info.tone+'">'+statusIcon(info.tone)+'<span>'+(item.status==="confirmed"?esc(monthWord(item.capturedAt)):info.label)+'</span></div></div>';
   }).join(""):'<div class="freshness-ok">'+statusIcon("ok")+'<span>Alle automatischen Quellen sind aktuell.</span></div>';
   const warning=data.warnings.length?'<div class="overview-warning" role="status">Die Übersicht ist teilweise verfügbar: '+data.warnings.map(esc).join(" · ")+'</div>':'';
+  const cashPct=totalParts>0?((Number(data.cash.amountMinor||0)/totalParts)*100).toFixed(1).replace(".",","):"–";
+  const invPct=totalParts>0?((Number(data.investments.amountMinor||0)/totalParts)*100).toFixed(1).replace(".",","):"–";
+  const compPill=Number.isFinite(comparison.changeTotalMinor)
+    ?'<span class="delta-pill tone-'+totalChangeTone+'">'+signedMoneyWhole(comparison.changeTotalMinor)+'</span><small class="hero-sub">seit '+esc(formatDate(comparison.effectiveDate))+'</small>'
+    :'<small class="hero-sub">Stand '+esc(formatDate(data.generatedAt))+'</small>';
   document.getElementById("dashboard").innerHTML='\
-    <section class="wealth-overview" aria-label="Vermögensübersicht">\
-      <div><span class="wealth-label">Gesamtvermögen</span><strong class="wealth-value">'+moneyWhole(total)+'</strong><p class="wealth-date">Stand '+esc(formatDate(data.generatedAt))+' · Bankkonten und Anlagen</p>'+comparisonSummary+'</div>\
-      <div class="wealth-composition"><div class="wealth-health">'+statusIcon(automaticOk?"ok":"warning")+'<span>'+(automaticOk?'Automatische Quellen aktuell':'Quellenstatus mit Hinweisen')+'</span></div>'+composition+'<div class="composition-legend"><span><i class="composition-cash"></i>Liquidität <strong>'+moneyWhole(data.cash.amountMinor)+'</strong></span><span><i class="composition-investments"></i>Anlagen <strong>'+moneyWhole(data.investments.amountMinor)+'</strong></span></div></div>\
-      '+historyPanel+wealthBridge+comparisonPanel+'\
+    <section class="wealth-overview wealth-hero-card" aria-label="Vermögensübersicht">\
+      <div class="hero-kpi-grid">\
+        <div class="hero-kpi hero-kpi-primary"><span class="wealth-label">Gesamtvermögen</span><strong class="wealth-value">'+moneyWhole(total)+'</strong><div class="hero-meta-row">'+compPill+'</div></div>\
+        <div class="hero-kpi"><span class="wealth-label">Liquidität</span><strong class="hero-kpi-val">'+moneyWhole(data.cash.amountMinor)+'</strong><small class="hero-sub">'+cashPct+' % Anteil · Bankkonten</small></div>\
+        <div class="hero-kpi"><span class="wealth-label">Anlagen &amp; Vorsorge</span><strong class="hero-kpi-val">'+moneyWhole(data.investments.amountMinor)+'</strong><small class="hero-sub">'+invPct+' % Anteil · Depots, Krypto, Gold</small></div>\
+        <div class="hero-kpi"><span class="wealth-label">Status &amp; Planung</span><div class="hero-status-pills"><span class="signal-pill '+(automaticOk?'signal-entry':'signal-target')+'">'+(automaticOk?'Quellen aktuell':'Hinweise prüfen')+'</span><a class="hero-fire-link" href="#/decision-lab">FIRE-Kurs &amp; Hebel →</a></div><small class="hero-sub">Stand '+esc(formatDate(data.generatedAt))+'</small></div>\
+      </div>'+composition+'\
     </section>'+warning+action+'<div id="overview-review-slot"></div>\
+    <div class="overview-primary-grid">\
+      '+historyPanel+'\
+      <section class="overview-panel overview-alloc-card" aria-labelledby="allocation-title"><div class="panel-header"><h2 id="allocation-title">Vermögensaufteilung</h2><a class="panel-link" href="?assetArea=all#/assets">Details →</a></div><div class="allocation-list">'+allocationRows+'</div></section>\
+    </div>\
     <div class="overview-dashboard-grid">\
       <section class="overview-panel" data-month-count="'+months.length+'" aria-labelledby="cashflow-title"><div class="panel-header cashflow-panel-header"><div><h2 id="cashflow-title">Geldfluss</h2><p class="cashflow-period">'+esc(rangeLabel)+' <span aria-hidden="true">·</span> '+esc(rangeDetail)+'</p></div><div class="period-controls" aria-label="Zeitraum für Geldfluss"><button class="range-previous" type="button" data-fh-click="shiftCashflow(1)" aria-label="Einen Monat zurück" title="Einen Monat zurück">'+icons.chevron+'</button><label class="sr-only" for="cashflow-window">Angezeigter Zeitraum</label><select class="cashflow-window" id="cashflow-window" name="cashflow-window" autocomplete="off" data-fh-change="setCashflowMonths(this.value)"><option value="4"'+(range.months===4?' selected':'')+'>4 Monate</option><option value="6"'+(range.months===6?' selected':'')+'>6 Monate</option><option value="12"'+(range.months===12?' selected':'')+'>12 Monate</option></select><button class="range-next" type="button" data-fh-click="shiftCashflow(-1)" aria-label="Einen Monat vor" title="Einen Monat vor"'+(range.offset===0?' disabled':'')+'>'+icons.chevron+'</button></div></div>'+cashflow+'</section>\
-      <section class="overview-panel" aria-labelledby="allocation-title"><div class="panel-header"><h2 id="allocation-title">Vermögensaufteilung</h2><a class="panel-link" href="?assetArea=all#/assets">Details in Vermögen</a></div><div class="allocation-list">'+allocationRows+'</div></section>\
       <section class="overview-panel" aria-labelledby="spending-title"><div class="panel-header spending-panel-header"><div class="spending-summary"><h2 id="spending-title">Ausgaben</h2><strong>'+moneyWhole(data.spending.totalMinor)+'</strong></div>'+spendingControls+'</div>'+spending+'</section>\
-      <section class="overview-panel" aria-labelledby="freshness-title"><div class="panel-header"><h2 id="freshness-title">Datenbasis</h2></div><div class="freshness-list">'+freshnessRows+'</div><p class="data-checked">Zuletzt geprüft '+esc(formatDate(data.generatedAt,true))+'</p></section>\
+    </div>\
+    <div class="overview-secondary-details">'+wealthBridge+comparisonPanel+'\
+      <section class="overview-panel overview-freshness-bar" aria-labelledby="freshness-title"><div class="panel-header"><h2 id="freshness-title">Datenbasis</h2><p class="data-checked">Zuletzt geprüft '+esc(formatDate(data.generatedAt,true))+'</p></div><div class="freshness-list">'+freshnessRows+'</div></section>\
     </div>';
   document.getElementById("dashboard").setAttribute("aria-busy","false");
   renderWealthHistory(history);
@@ -1177,6 +1255,31 @@ function newsletterGroups(data){
 }
 function newsletterStance(value){return {BULLISH:"Bullisch",BEARISH:"Bärisch",NEUTRAL:"Neutral",MIXED:"Widersprüchlich"}[value]||value}
 function newsletterState(value){return {UNREVIEWED:"Ungeprüft",REVIEWED:"Geprüft",DISMISSED:"Ausgeblendet"}[value]||value}
+function parseZoneBounds(text){
+  if(!text)return null;
+  const nums=(String(text).match(/\d{1,3}(?:[.,]\d{3})*(?:[.,]\d+)?|\d+(?:[.,]\d+)?/g)||[]).map(raw=>{
+    const lc=raw.lastIndexOf(","),ld=raw.lastIndexOf(".");
+    const norm=lc>ld?raw.replace(/\./g,"").replace(",","."):raw.replace(/,/g,"");
+    return Number(norm);
+  }).filter(n=>Number.isFinite(n)&&n>0);
+  if(!nums.length)return null;
+  return {low:Math.min(...nums),high:Math.max(...nums)};
+}
+function newsletterZoneBar(group){
+  if(!group.price)return "";
+  const cur=Number(group.price.priceMinor)/100;
+  const entry=parseZoneBounds(group.thesis?.entryZone);
+  const target=parseZoneBounds(group.thesis?.targetZone);
+  if(!entry&&!target)return "";
+  const lows=[cur,entry?.low,target?.low].filter(v=>Number.isFinite(v));
+  const highs=[cur,entry?.high,target?.high].filter(v=>Number.isFinite(v));
+  const min=Math.min(...lows)*0.96,max=Math.max(...highs)*1.04,span=Math.max(0.01,max-min);
+  const pct=v=>Math.max(2,Math.min(98,((v-min)/span)*100));
+  const entrySeg=entry?'<i class="zone-bar-entry" style="left:'+pct(entry.low).toFixed(1)+'%;width:'+Math.max(5,pct(entry.high)-pct(entry.low)).toFixed(1)+'%"></i>':"";
+  const targetSeg=target?'<i class="zone-bar-target" style="left:'+pct(target.low).toFixed(1)+'%;width:'+Math.max(5,pct(target.high)-pct(target.low)).toFixed(1)+'%"></i>':"";
+  const marker='<b class="zone-bar-cur" style="left:'+pct(cur).toFixed(1)+'%" title="Aktueller Kurs"></b>';
+  return '<div class="zone-bar-wrap" aria-hidden="true"><div class="zone-bar-track">'+entrySeg+targetSeg+marker+'</div></div>';
+}
 function newsletterSignalClass(signal){
   if(!signal)return "";
   if(signal.kind==="in-entry")return "signal-entry";
@@ -1201,7 +1304,7 @@ function renderInvestmentNewsletters(data){
   const totalTheses=(data.items||[]).reduce((sum,item)=>sum+(item.theses||[]).length,0);
   const meta='<div class="newsletter-meta"><strong>'+(data.items||[]).length+' Auswertungen</strong><span>'+totalTheses+' Thesen</span><span>'+activeSignalsTotal+' aktive Preiszonen-Signale</span><span>Stand '+esc(formatDate(data.generatedAt,true))+'</span><span>[KI-AUSWERTUNG]</span></div>';
   const totalGroups=groups.length;groups=groups.slice(0,25);
-  const rows=groups.map(group=>{const open=selection.open===group.key,thesis=group.thesis,price=group.price;const current=price?money(price.priceMinor,price.currency):'Nicht verfügbar';const target=thesis.targetZone||'Nicht genannt';const sources=[...group.sources].join(' · ');const sigBadge=group.priceSignal?'<em class="signal-pill '+newsletterSignalClass(group.priceSignal)+'">'+esc(group.priceSignal.label)+'</em>':'';const staleTag=group.stale?'<em class="signal-pill signal-stale">&gt; 14 Tage</em>':'';const evidence=group.evidence.slice(0,8).map(entry=>'<blockquote><strong>'+esc(newsletterSource(entry.item))+' · '+esc(formatDate(entry.item.receivedAt))+'</strong><span>'+esc(entry.item.subject)+'</span><p>'+esc(entry.text)+'</p></blockquote>').join('');const detail='<div class="newsletter-detail"><section><h3>Synthese <small>[KI-AUSWERTUNG]</small></h3><p>'+esc(group.latest.summary)+'</p><dl><div><dt>Aktueller Kurs</dt><dd>'+esc(current)+(price?' · '+esc(formatDate(price.capturedAt))+' · '+esc(price.source||'Ghostfolio'):'')+'</dd></div><div><dt>Zielkurs / Zielzone</dt><dd>'+esc(target)+'</dd></div><div><dt>Einstiegszone</dt><dd>'+esc(thesis.entryZone||'Nicht genannt')+'</dd></div><div><dt>Invalidierung</dt><dd>'+esc(thesis.invalidation||'Nicht genannt')+'</dd></div></dl></section><section><h3>Chancen und Risiken</h3><strong>Katalysatoren</strong><ul>'+[...new Set(group.catalysts)].slice(0,6).map(value=>'<li>'+esc(value)+'</li>').join('')+'</ul><strong>Unsicherheiten</strong><ul>'+[...new Set([...group.risks,...group.items.flatMap(item=>item.uncertainties||[])])].slice(0,8).map(value=>'<li>'+esc(value)+'</li>').join('')+'</ul></section><section><details><summary>Belege aus '+group.items.length+' Newslettern'+icons.chevron+'</summary>'+evidence+'</details></section><div class="newsletter-actions"><button class="button" type="button" data-fh-click="setNewsletterGroupState(&quot;'+esc(group.key)+'&quot;,&quot;REVIEWED&quot;)">Prüfen</button><button class="button secondary" type="button" data-fh-click="setNewsletterGroupState(&quot;'+esc(group.key)+'&quot;,&quot;DISMISSED&quot;)">Ausblenden</button></div></div>';return '<article class="newsletter-row'+(open?' is-open':'')+(group.stale?' is-stale':'')+(group.priceSignal&&!group.stale?' has-signal':'')+'"><button type="button" class="newsletter-row-toggle" aria-expanded="'+open+'" data-fh-click="toggleNewsletter(&quot;'+esc(group.key)+'&quot;)"><span><strong>'+esc(group.instrument)+'</strong><small>'+esc(group.ticker||group.assetClass)+'</small>'+sigBadge+staleTag+'</span><span><small>Quelle</small>'+esc(sources)+'</span><span class="stance-'+String(thesis.stance).toLowerCase()+'"><small>Einschätzung</small>'+esc(newsletterStance(thesis.stance))+'</span><span><small>Aktueller Kurs</small>'+esc(current)+'</span><span><small>Zielkurs</small>'+esc(target)+'</span><span><small>Horizont</small>'+esc(thesis.horizon||'Nicht genannt')+'</span><span><small>Unterstützt von</small>'+group.items.length+' Newsletter</span><span><small>Status</small>'+esc(newsletterState(group.state))+'</span>'+icons.chevron+'</button>'+(open?detail:'')+'</article>'}).join('');
+  const rows=groups.map(group=>{const open=selection.open===group.key,thesis=group.thesis,price=group.price;const current=price?money(price.priceMinor,price.currency):'Nicht verfügbar';const target=thesis.targetZone||'Nicht genannt';const sources=[...group.sources].join(' · ');const sigBadge=group.priceSignal?'<em class="signal-pill '+newsletterSignalClass(group.priceSignal)+'">'+esc(group.priceSignal.label)+'</em>':'';const staleTag=group.stale?'<em class="signal-pill signal-stale">&gt; 14 Tage</em>':'';const zoneBar=newsletterZoneBar(group);const evidence=group.evidence.slice(0,8).map(entry=>'<blockquote><strong>'+esc(newsletterSource(entry.item))+' · '+esc(formatDate(entry.item.receivedAt))+'</strong><span>'+esc(entry.item.subject)+'</span><p>'+esc(entry.text)+'</p></blockquote>').join('');const detail='<div class="newsletter-detail"><section><h3>Synthese <small>[KI-AUSWERTUNG]</small></h3><p>'+esc(group.latest.summary)+'</p><dl><div><dt>Aktueller Kurs</dt><dd>'+esc(current)+(price?' · '+esc(formatDate(price.capturedAt))+' · '+esc(price.source||'Ghostfolio'):'')+'</dd></div><div><dt>Zielkurs / Zielzone</dt><dd>'+esc(target)+'</dd></div><div><dt>Einstiegszone</dt><dd>'+esc(thesis.entryZone||'Nicht genannt')+'</dd></div><div><dt>Invalidierung</dt><dd>'+esc(thesis.invalidation||'Nicht genannt')+'</dd></div></dl></section><section><h3>Chancen und Risiken</h3><strong>Katalysatoren</strong><ul>'+[...new Set(group.catalysts)].slice(0,6).map(value=>'<li>'+esc(value)+'</li>').join('')+'</ul><strong>Unsicherheiten</strong><ul>'+[...new Set([...group.risks,...group.items.flatMap(item=>item.uncertainties||[])])].slice(0,8).map(value=>'<li>'+esc(value)+'</li>').join('')+'</ul></section><section><details><summary>Belege aus '+group.items.length+' Newslettern'+icons.chevron+'</summary>'+evidence+'</details></section><div class="newsletter-actions"><button class="button" type="button" data-fh-click="setNewsletterGroupState(&quot;'+esc(group.key)+'&quot;,&quot;REVIEWED&quot;)">Prüfen</button><button class="button secondary" type="button" data-fh-click="setNewsletterGroupState(&quot;'+esc(group.key)+'&quot;,&quot;DISMISSED&quot;)">Ausblenden</button></div></div>';return '<article class="newsletter-row'+(open?' is-open':'')+(group.stale?' is-stale':'')+(group.priceSignal&&!group.stale?' has-signal':'')+'"><button type="button" class="newsletter-row-toggle" aria-expanded="'+open+'" data-fh-click="toggleNewsletter(&quot;'+esc(group.key)+'&quot;)"><span><strong>'+esc(group.instrument)+'</strong><small>'+esc(group.ticker||group.assetClass)+'</small>'+sigBadge+staleTag+zoneBar+'</span><span><small>Quelle</small>'+esc(sources)+'</span><span class="stance-'+String(thesis.stance).toLowerCase()+'"><small>Einschätzung</small>'+esc(newsletterStance(thesis.stance))+'</span><span><small>Aktueller Kurs</small>'+esc(current)+'</span><span><small>Zielkurs</small>'+esc(target)+'</span><span><small>Horizont</small>'+esc(thesis.horizon||'Nicht genannt')+'</span><span><small>Unterstützt von</small>'+group.items.length+' Newsletter</span><span><small>Status</small>'+esc(newsletterState(group.state))+'</span>'+icons.chevron+'</button>'+(open?detail:'')+'</article>'}).join('');
   const remainder=totalGroups>groups.length?'<p class="newsletter-remainder">'+groups.length+' von '+totalGroups+' Thesengruppen sichtbar · Suche oder Filter nutzen, um weitere gezielt aufzurufen.</p>':'';
   document.getElementById("dashboard").innerHTML=analysesTabsMarkup("investment-newsletters")+toolbar+meta+(rows?'<section class="newsletter-list" aria-label="Newsletter-Thesen">'+rows+'</section>'+remainder:expenseState("Keine Treffer","Für diese Filter liegen keine Investment-Thesen vor.","setNewsletterFilters({source:&quot;all&quot;,state:&quot;all&quot;,search:&quot;&quot;,signalsOnly:false})","Alle anzeigen","warning"));document.getElementById("dashboard").setAttribute("aria-busy","false");
 }
@@ -1464,6 +1567,80 @@ function monthReasons(last,current){
   const block=(title,items)=>!items||!items.length?'':'<div class="decision-breakdown-note"><strong>'+esc(title)+'</strong> '+items.map(item=>esc(item.label)).join(' ')+'</div>';
   return block('Letzter Monat',last&&last.explanations)+block('Aktueller Monat',current&&current.explanations);
 }
+function renderFireInsights(fire){
+  const ins=fire?.insights;
+  if(!ins)return "";
+  // 1. Expense drift alert banner
+  const drift=ins.expenseDrift;
+  let driftHtml="";
+  if(drift&&drift.deltaAnnualMinor!==null&&drift.deltaAnnualMinor>250_000){
+    const shifted=drift.exitAgeIfLivePersists!==null&&drift.yearsLostIfLivePersists>0
+      ?' Bei dauerhaft diesem Niveau verschiebt sich dein Ausstiegsalter auf <strong>'+drift.exitAgeIfLivePersists+' Jahre</strong> (+'+drift.yearsLostIfLivePersists+' J.).'
+      :'';
+    driftHtml='<div class="fire-drift-banner" role="status"><strong>Ausgaben-Realitäts-Check:</strong> Deine aktuelle Jahres-Hochrechnung liegt <strong>'+signedMoneyWhole(drift.deltaAnnualMinor)+'/Jahr</strong> ('+signedMoneyWhole(drift.deltaMonthlyMinor)+'/Mt.) über dem normalisierten FIRE-Budget.'+shifted+'</div>';
+  }
+  // 2. Interactive FIRE capital vs required intersection SVG chart
+  let chartHtml="";
+  const traj=ins.trajectory||[];
+  if(traj.length>=2){
+    const W=740,H=220,padL=58,padR=16,padT=18,padB=30;
+    const allVals=traj.flatMap(p=>[p.projectedCapitalMinor,p.requiredCapitalMinor]);
+    const minV=0,maxV=Math.max(10_000_000,Math.max(...allVals)*1.08);
+    const x=i=>padL+i/Math.max(1,traj.length-1)*(W-padL-padR);
+    const y=v=>padT+(H-padT-padB)*(1-(v-minV)/(maxV-minV));
+    const projPts=traj.map((p,i)=>[x(i),y(p.projectedCapitalMinor)]);
+    const reqPts=traj.map((p,i)=>[x(i),y(p.requiredCapitalMinor)]);
+    const projLine="M"+projPts.map(c=>c[0].toFixed(1)+","+c[1].toFixed(1)).join("L");
+    const projArea=projLine+"L"+projPts.at(-1)[0].toFixed(1)+","+(H-padB)+"L"+projPts[0][0].toFixed(1)+","+(H-padB)+"Z";
+    const reqLine="M"+reqPts.map(c=>c[0].toFixed(1)+","+c[1].toFixed(1)).join("L");
+    const gridSteps=[0,0.333,0.666,1].map(r=>({gy:padT+(H-padT-padB)*r,gv:maxV*(1-r)}));
+    const gridLines=gridSteps.map(s=>'<line x1="'+padL+'" y1="'+s.gy.toFixed(1)+'" x2="'+(W-padR)+'" y2="'+s.gy.toFixed(1)+'"/>').join("");
+    const yLabels=gridSteps.map(s=>'<text x="'+(padL-8)+'" y="'+(s.gy+4).toFixed(1)+'" text-anchor="end">'+esc(fmtAxisEur(s.gv))+'</text>').join("");
+    const xLabels=traj.map((p,i)=>(i%2===0||i===traj.length-1)?'<text x="'+x(i).toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle">'+p.age+'</text>':"").join("");
+    const crossIdx=traj.findIndex(p=>p.projectedCapitalMinor>=p.requiredCapitalMinor);
+    const crossMark=crossIdx>=0?'<circle class="fire-cross-dot" cx="'+x(crossIdx).toFixed(1)+'" cy="'+y(traj[crossIdx].projectedCapitalMinor).toFixed(1)+'" r="6"/><text class="fire-cross-label" x="'+x(crossIdx).toFixed(1)+'" y="'+Math.max(14,y(traj[crossIdx].projectedCapitalMinor)-12).toFixed(1)+'" text-anchor="middle">FIRE '+traj[crossIdx].age+'</text>':"";
+    const hitW=Math.max(10,(W-padL-padR)/traj.length);
+    const hits=traj.map((p,i)=>{
+      const diff=p.projectedCapitalMinor-p.requiredCapitalMinor;
+      const tip='Alter '+p.age+' · Erwartet '+moneyWhole(p.projectedCapitalMinor)+' · Benötigt '+moneyWhole(p.requiredCapitalMinor)+' · '+(diff>=0?'Puffer +':'Lücke ')+moneyWhole(Math.abs(diff));
+      return '<rect class="chart-hit" x="'+(x(i)-hitW/2).toFixed(1)+'" y="'+padT+'" width="'+hitW.toFixed(1)+'" height="'+(H-padT-padB)+'" data-tip="'+esc(tip)+'" data-cx="'+x(i).toFixed(1)+'" data-cy="'+y(p.projectedCapitalMinor).toFixed(1)+'"/>';
+    }).join("");
+    chartHtml=
+      '<section class="fire-insights-card" aria-labelledby="fire-curve-title">'+
+        '<div class="panel-header"><div><h3 id="fire-curve-title">Kapitalverlauf vs. FIRE-Schwelle (3 % real)</h3><p class="cashflow-period">Schnittpunkt zeigt das frühestmögliche Ausstiegsalter in heutiger Kaufkraft</p></div><div class="fire-curve-legend"><span><i class="legend-proj"></i>Erwartetes Kapital</span><span><i class="legend-req"></i>Benötigtes Kapital</span></div></div>'+
+        '<figure class="wealth-history-chart interactive-chart"><div class="chart-tooltip" aria-live="polite" hidden></div><svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="FIRE Kapitalverlauf im Vergleich zum benötigten Kapital"><defs><linearGradient id="fh-fire-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--blue)" stop-opacity="0.25"/><stop offset="100%" stop-color="var(--blue)" stop-opacity="0.01"/></linearGradient></defs><g class="wealth-history-grid">'+gridLines+'</g><g class="wealth-history-axis">'+yLabels+xLabels+'</g><path d="'+projArea+'" fill="url(#fh-fire-area)"/><path class="fire-line-req" d="'+reqLine+'"/><path class="fire-line-proj" d="'+projLine+'"/>'+crossMark+'<line class="chart-crosshair" x1="0" y1="'+padT+'" x2="0" y2="'+(H-padB)+'" hidden/><circle class="chart-dot" cx="0" cy="0" r="5" hidden/>'+hits+'</svg></figure>'+
+      '</section>';
+  }
+  // 3. Ranked Stellhebel-Matrix
+  const levers=ins.levers||[];
+  const maxImpact=Math.max(1,...levers.map(l=>Math.abs(l.capitalImpactAtTargetMinor||0)));
+  const catLabels={expense:"Ausgaben-Hebel",income:"Einkommen",return:"Rendite",capital:"Einmal-Kapital"};
+  const leversHtml=levers.length?
+    '<section class="fire-insights-card" aria-labelledby="fire-levers-rank-title">'+
+      '<div class="panel-header"><div><h3 id="fire-levers-rank-title">Was dein FIRE-Ziel am stärksten bewegt</h3><p class="cashflow-period">Direkt im Phasenmodell v3.1 berechnet — sortiert nach Wirkung beim Zielalter '+fire.targetAge+'</p></div></div>'+
+      '<div class="fire-lever-rank-grid">'+levers.map(l=>{
+        const impact=l.capitalImpactAtTargetMinor||0;
+        const pct=Math.max(6,Math.min(100,Math.round(Math.abs(impact)/maxImpact*100)));
+        const yrTag=l.yearsGained>0?'<span class="signal-pill signal-entry">−'+l.yearsGained+' '+(l.yearsGained===1?'Jahr':'Jahre')+' (Alter '+l.exitAge+')</span>'
+          :'<span class="signal-pill signal-near-entry">Alter '+(l.exitAge??'–')+'</span>';
+        return '<article class="fire-lever-rank-card"><div class="fire-lever-rank-head"><span class="fire-lever-cat cat-'+esc(l.category)+'">'+esc(catLabels[l.category]||l.category)+'</span>'+yrTag+'</div><strong>'+esc(l.title)+'</strong><p>'+esc(l.detail)+'</p><div class="fire-lever-bar-row"><div class="fire-lever-track"><i style="width:'+pct+'%"></i></div><b class="tone-ok">'+signedMoneyWhole(impact)+'</b></div></article>';
+      }).join("")+'</div>'+
+    '</section>':"";
+  // 4. Zielalter-Leiter
+  const ladder=ins.ageLadder||[];
+  const ladderHtml=ladder.length?
+    '<section class="fire-insights-card" aria-labelledby="fire-ladder-title">'+
+      '<div class="panel-header"><div><h3 id="fire-ladder-title">Zielalter-Leiter: Was kostet jedes Jahr früher?</h3><p class="cashflow-period">Benötigte monatliche Ausgaben-Senkung für ein früheres Ausstiegsalter (3 % real)</p></div></div>'+
+      '<div class="fire-ladder-table-wrap"><table class="fire-ladder-table"><thead><tr><th>Zielalter</th><th>Erwartet frei</th><th>Benötigt</th><th>Differenz</th><th>Hebel / Monat</th></tr></thead><tbody>'+ladder.map(row=>{
+        const diff=row.differenceMinor;
+        const cut=row.monthlyExpenseCutNeededMinor;
+        const active=row.age===fire.targetAge?' class="is-target-age"':"";
+        const pill=row.reachable?'<span class="signal-pill signal-entry">Erreichbar ✓</span>':'<span class="signal-pill signal-target">−'+moneyWhole(cut)+' / Mt.</span>';
+        return '<tr'+active+'><th>'+row.age+' Jahre</th><td>'+(row.projectedCapitalMinor===null?'–':moneyWhole(row.projectedCapitalMinor))+'</td><td>'+(row.requiredCapitalMinor===null?'–':moneyWhole(row.requiredCapitalMinor))+'</td><td class="'+(diff!==null&&diff>=0?'tone-ok':'tone-warning')+'">'+(diff===null?'–':signedMoneyWhole(diff))+'</td><td>'+pill+'</td></tr>';
+      }).join("")+'</tbody></table></div>'+
+    '</section>':"";
+  return '<div class="fire-insights-wrap">'+driftHtml+chartHtml+leversHtml+ladderHtml+'</div>';
+}
 function renderFireTracking(fire){
   const state=analysisSelection();
   const gap=fire.central.annualGapToTargetMinor;
@@ -1511,8 +1688,9 @@ function renderFireTracking(fire){
   const variableGroup=group('variable','Variable Ausgabenkategorien','Beobachtung, zählt nicht ins Szenario',fire.variableCategories.length,'Planungsbasis / Jahr',variableCosts,'Angesetzt / Jahr',fire.selectedVariableAnnualSavingsMinor,variableRows,'<div class="fire-empty">Keine dispositiven Kategorien im aktuellen Zeitraum verfügbar.</div>');
   const oneTimeGroup=group('one-time','Historische Einzelposten','Vergangenheit, zählt nicht als Ersparnis',fire.oneTimeCandidates.length,'Beobachtete Beträge',oneTimeCosts,'Einmalig angesetzt',fire.selectedOneTimeSavingsMinor,oneTimeRows,'<div class="fire-empty">Keine geeigneten Einzelposten verfügbar.</div>');
   const basis=fire.basis.map(item=>'<li>'+esc(item)+'</li>').join('');
+  const insightsBlock=renderFireInsights(fire);
   const warnings=fire.warnings.map(warning=>'<div class="analysis-warning" role="status">'+icons.warning+'<span>'+esc(warning)+'</span></div>').join('');
-  return '<section class="analysis-panel fire-cockpit" aria-labelledby="fire-title"><div class="analysis-panel-head"><div><h2 id="fire-title">FIRE-Kurs und konkrete Stellschrauben</h2><p>Ausstiegsalter und Kapitalziele kommen nur aus dem FIRE-Phasenmodell, nicht aus der 20-Jahres-Linie.</p></div><span class="fire-model">'+esc(fire.modelVersion)+' · nur dieses Modell · '+analysisEstimate(true)+'</span></div><div class="fire-course"><div><span>Aktueller Kurs</span><strong class="'+(current!==null&&current<=fire.targetAge?'tone-ok':'tone-warning')+'">'+esc(fireExit(current))+'</strong><small>Bei 3 % Realrendite, ohne Erbschaft</small>'+fireCapitalGoal(fire.central.currentCapitalGoal)+'</div><div><span>Zielalter</span><strong>'+fire.targetAge+'</strong><small>Aktuell gewähltes Arbeitsziel</small>'+fireCapitalGoal(fire.central.targetCapitalGoal)+'</div><div><span>Lücke zum Ziel</span><strong class="'+(gap===0?'tone-ok':'tone-warning')+'">'+(gap===null?'–':moneyWhole(gap)+' / Jahr')+'</strong><small>'+(fire.central.monthlyGapToTargetMinor===null?'Nicht verfügbar':moneyWhole(fire.central.monthlyGapToTargetMinor)+' pro Monat')+' '+analysisEstimate(true)+'</small></div><div><span>Mit ausgewählten Hebeln</span><strong class="'+(scenario!==null&&scenario<=fire.targetAge?'tone-ok':'tone-warning')+'">'+esc(fireExit(scenario))+'</strong><small>'+moneyWhole(fire.selectedAnnualSavingsMinor)+' jährlich · '+moneyWhole(fire.selectedOneTimeSavingsMinor)+' einmalig · '+(years===null?'Wirkung offen':years+' Jahre gewonnen')+'</small></div></div><div class="fire-capital"><div><span>Überbrückungskapital heute</span><strong>'+(fire.bridgeCapitalMinor===null?'–':moneyWhole(fire.bridgeCapitalMinor))+'</strong><small>Liquidität, Depots, Krypto und Gold</small></div><div><span>Gebundene Vorsorge</span><strong>'+(fire.lockedPensionMinor===null?'–':moneyWhole(fire.lockedPensionMinor))+'</strong><small>Separat zu den vorgesehenen Leistungszeitpunkten</small></div><div><span>FIRE-Jahresausgaben</span><strong>'+(fire.trackedAnnualExpensesMinor===null?'–':moneyWhole(fire.trackedAnnualExpensesMinor))+'</strong><small>'+(fire.expenseBasis.kind==='normalized'?'Median × 12':fire.expenseBasis.kind==='live-projected'?'Live-Hochrechnung (Ersatzbasis)':'Basis nicht verfügbar')+' '+(fire.expenseBasis.baseMinor===null?'–':moneyWhole(fire.expenseBasis.baseMinor))+' + Sonderausgaben-Puffer '+moneyWhole(fire.expenseBasis.specialExpenseBufferMinor)+' − AL/Riester '+moneyWhole(fire.expenseBasis.contributionsRemovedMinor)+' · Live-Hochrechnung '+(fire.liveProjectedAnnualExpensesMinor===null?'–':moneyWhole(fire.liveProjectedAnnualExpensesMinor))+' '+analysisEstimate(true)+'</small></div><div><span>Tragbar beim Zielalter</span><strong>'+(fire.central.maximumExpensesAtTargetMinor===null?'–':moneyWhole(fire.central.maximumExpensesAtTargetMinor))+'</strong><small>Bei 3 % real '+analysisEstimate(true)+'</small></div></div><div class="fire-workspace"><form class="fire-controls" data-fh-submit="applyFireScenario(event)"><label for="fire-target-age">Gewünschtes Zielalter<select id="fire-target-age" autocomplete="off">'+targetOptions+'</select></label><div class="fire-band"><table><thead><tr><th scope="col">Renditeband</th><th scope="col">Aktuell</th><th scope="col">Mit Hebeln</th></tr></thead><tbody>'+bandRows+'</tbody></table></div><button class="button" type="submit">FIRE-Szenario aktualisieren</button></form><div class="fire-levers"><div class="fire-levers-head"><div><h3>Reale Ausgabenhebel</h3><p>Nur bestätigte laufende Maßnahmen zählen. Kategorieprozente und historische Einzelposten sind Beobachtung, kein Szenario.</p></div><strong>'+moneyWhole(fire.selectedAnnualSavingsMinor)+' / Jahr</strong></div><div class="fire-lever-groups">'+gapBox+nextInbox+recurringGroup+variableGroup+oneTimeGroup+'</div></div></div><div class="fire-pension-link"><div><strong>Gesetzliche Rentenannahmen</strong><span>Dokumentbasiert, versioniert und nur nach Bestätigung aktiv.</span></div><a class="button secondary" href="#/pension-documents">Renteninformation prüfen</a></div><details class="fire-basis"><summary>Modellannahmen und Grenzen</summary><ul>'+basis+'</ul></details>'+warnings+'</section>';
+  return '<section class="analysis-panel fire-cockpit" aria-labelledby="fire-title"><div class="analysis-panel-head"><div><h2 id="fire-title">FIRE-Kurs und konkrete Stellschrauben</h2><p>Ausstiegsalter und Kapitalziele kommen nur aus dem FIRE-Phasenmodell, nicht aus der 20-Jahres-Linie.</p></div><span class="fire-model">'+esc(fire.modelVersion)+' · nur dieses Modell · '+analysisEstimate(true)+'</span></div><div class="fire-course"><div><span>Aktueller Kurs</span><strong class="'+(current!==null&&current<=fire.targetAge?'tone-ok':'tone-warning')+'">'+esc(fireExit(current))+'</strong><small>Bei 3 % Realrendite, ohne Erbschaft</small>'+fireCapitalGoal(fire.central.currentCapitalGoal)+'</div><div><span>Zielalter</span><strong>'+fire.targetAge+'</strong><small>Aktuell gewähltes Arbeitsziel</small>'+fireCapitalGoal(fire.central.targetCapitalGoal)+'</div><div><span>Lücke zum Ziel</span><strong class="'+(gap===0?'tone-ok':'tone-warning')+'">'+(gap===null?'–':moneyWhole(gap)+' / Jahr')+'</strong><small>'+(fire.central.monthlyGapToTargetMinor===null?'Nicht verfügbar':moneyWhole(fire.central.monthlyGapToTargetMinor)+' pro Monat')+' '+analysisEstimate(true)+'</small></div><div><span>Mit ausgewählten Hebeln</span><strong class="'+(scenario!==null&&scenario<=fire.targetAge?'tone-ok':'tone-warning')+'">'+esc(fireExit(scenario))+'</strong><small>'+moneyWhole(fire.selectedAnnualSavingsMinor)+' jährlich · '+moneyWhole(fire.selectedOneTimeSavingsMinor)+' einmalig · '+(years===null?'Wirkung offen':years+' Jahre gewonnen')+'</small></div></div>'+insightsBlock+'<div class="fire-capital"><div><span>Überbrückungskapital heute</span><strong>'+(fire.bridgeCapitalMinor===null?'–':moneyWhole(fire.bridgeCapitalMinor))+'</strong><small>Liquidität, Depots, Krypto und Gold</small></div><div><span>Gebundene Vorsorge</span><strong>'+(fire.lockedPensionMinor===null?'–':moneyWhole(fire.lockedPensionMinor))+'</strong><small>Separat zu den vorgesehenen Leistungszeitpunkten</small></div><div><span>FIRE-Jahresausgaben</span><strong>'+(fire.trackedAnnualExpensesMinor===null?'–':moneyWhole(fire.trackedAnnualExpensesMinor))+'</strong><small>'+(fire.expenseBasis.kind==='normalized'?'Median × 12':fire.expenseBasis.kind==='live-projected'?'Live-Hochrechnung (Ersatzbasis)':'Basis nicht verfügbar')+' '+(fire.expenseBasis.baseMinor===null?'–':moneyWhole(fire.expenseBasis.baseMinor))+' + Sonderausgaben-Puffer '+moneyWhole(fire.expenseBasis.specialExpenseBufferMinor)+' − AL/Riester '+moneyWhole(fire.expenseBasis.contributionsRemovedMinor)+' · Live-Hochrechnung '+(fire.liveProjectedAnnualExpensesMinor===null?'–':moneyWhole(fire.liveProjectedAnnualExpensesMinor))+' '+analysisEstimate(true)+'</small></div><div><span>Tragbar beim Zielalter</span><strong>'+(fire.central.maximumExpensesAtTargetMinor===null?'–':moneyWhole(fire.central.maximumExpensesAtTargetMinor))+'</strong><small>Bei 3 % real '+analysisEstimate(true)+'</small></div></div><div class="fire-workspace"><form class="fire-controls" data-fh-submit="applyFireScenario(event)"><label for="fire-target-age">Gewünschtes Zielalter<select id="fire-target-age" autocomplete="off">'+targetOptions+'</select></label><div class="fire-band"><table><thead><tr><th scope="col">Renditeband</th><th scope="col">Aktuell</th><th scope="col">Mit Hebeln</th></tr></thead><tbody>'+bandRows+'</tbody></table></div><button class="button" type="submit">FIRE-Szenario aktualisieren</button></form><div class="fire-levers"><div class="fire-levers-head"><div><h3>Reale Ausgabenhebel</h3><p>Nur bestätigte laufende Maßnahmen zählen. Kategorieprozente und historische Einzelposten sind Beobachtung, kein Szenario.</p></div><strong>'+moneyWhole(fire.selectedAnnualSavingsMinor)+' / Jahr</strong></div><div class="fire-lever-groups">'+gapBox+nextInbox+recurringGroup+variableGroup+oneTimeGroup+'</div></div></div><div class="fire-pension-link"><div><strong>Gesetzliche Rentenannahmen</strong><span>Dokumentbasiert, versioniert und nur nach Bestätigung aktiv.</span></div><a class="button secondary" href="#/pension-documents">Renteninformation prüfen</a></div><details class="fire-basis"><summary>Modellannahmen und Grenzen</summary><ul>'+basis+'</ul></details>'+warnings+'</section>';
 }
 
 function reviewCategoryOptions(categories, selected){

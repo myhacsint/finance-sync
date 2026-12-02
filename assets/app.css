@@ -2011,3 +2011,159 @@ body.density-compact .newsletter-row-toggle{padding:10px 14px}
 .amazon-import-tip{margin:0;padding:8px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line-soft);font-size:12px;color:var(--muted)}
 .amazon-match-btn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body[data-role="viewer"] .amazon-import-box{display:none!important}
+
+/* === v0.61.0 Visual Polish: Mockup-Level Hero, Charts, Allocation, Zone Bars & FIRE Insights === */
+:root{
+  --chart-1:#3b82f6;
+  --chart-2:#10b981;
+  --chart-3:#f59e0b;
+  --chart-4:#a855f7;
+  --chart-5:#ec4899;
+  --chart-6:#06b6d4;
+}
+
+.wealth-hero-card{
+  display:flex;flex-direction:column;gap:14px;
+  border-radius:16px;border:1px solid var(--line);
+  background:var(--surface);box-shadow:var(--shadow);
+}
+.hero-kpi-grid{
+  display:grid;grid-template-columns:1.35fr 1fr 1fr 1.15fr;gap:16px;align-items:start;
+}
+.hero-kpi{min-width:0;display:flex;flex-direction:column;gap:4px}
+.hero-kpi+.hero-kpi{border-left:1px solid var(--line-soft);padding-left:16px}
+.hero-kpi .wealth-value{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.03em;margin:2px 0 0}
+.hero-kpi-val{font-size:clamp(20px,2.2vw,24px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2;margin-top:2px}
+.hero-meta-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px}
+.hero-sub{font-size:12px;color:var(--muted);line-height:1.35}
+.hero-status-pills{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px}
+.hero-fire-link{font-size:12px;font-weight:600;color:var(--blue);text-decoration:none;white-space:nowrap}
+.hero-fire-link:hover{text-decoration:underline}
+
+.delta-pill{
+  display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;
+  font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.delta-pill.tone-positive{background:rgba(16,185,129,.16);color:#34d399;border:1px solid rgba(16,185,129,.32)}
+.delta-pill.tone-negative{background:rgba(248,113,113,.16);color:#fca5a5;border:1px solid rgba(248,113,113,.32)}
+.delta-pill.tone-neutral{background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+html[data-theme="light"] .delta-pill.tone-positive{color:#047857}
+html[data-theme="light"] .delta-pill.tone-negative{color:#b91c1c}
+
+.overview-primary-grid{
+  display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:14px;margin-top:14px;
+}
+.overview-chart-card,.overview-alloc-card{display:flex;flex-direction:column;min-width:0}
+.chart-card-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:10px}
+.chart-title-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.segmented-controls{
+  display:inline-flex;gap:2px;padding:3px;border-radius:10px;
+  background:var(--canvas);border:1px solid var(--line);margin:0;
+}
+.segmented-controls button{
+  min-height:30px;padding:0 10px;border:0;border-radius:7px;
+  background:transparent;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;
+}
+.segmented-controls button[aria-pressed="true"]{
+  background:var(--surface-2);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.18);
+}
+
+/* Polished SVG Charts (Wealth History & FIRE) */
+.wealth-history-chart{margin:0}
+.wealth-history-chart svg{display:block;width:100%;height:auto;overflow:visible}
+.wealth-history-grid line{stroke:var(--line);stroke-dasharray:3 4;stroke-opacity:.55;stroke-width:1}
+.wealth-history-axis text{fill:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.wealth-history-line{fill:none;stroke:var(--blue);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.wealth-history-line.reconstructed{stroke-opacity:.85}
+.wealth-history-line.partial{stroke-dasharray:5 4;stroke-opacity:.65}
+.wealth-point-dot{fill:var(--surface);stroke:var(--blue);stroke-width:2}
+.wealth-history-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line-soft)}
+.wealth-history-foot figcaption{margin:0;font-size:11px;color:var(--muted)}
+.wealth-history-legend{margin:0;display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:var(--muted)}
+
+/* Modern Segmented Allocation Card */
+.allocation-segmented-bar{
+  display:flex;gap:3px;height:10px;border-radius:999px;overflow:hidden;
+  background:var(--surface-2);margin:4px 0 10px;
+}
+.allocation-segmented-bar span{display:block;height:100%;border-radius:2px}
+.modern-alloc-row{
+  display:grid!important;grid-template-columns:minmax(0,1fr) auto auto!important;
+  align-items:center;gap:10px;padding:8px 8px!important;
+  border-bottom:1px solid var(--line-soft);border-radius:8px;
+}
+.modern-alloc-row:last-child{border-bottom:0}
+.alloc-name{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alloc-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.alloc-share{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* Modern Cashflow Bars */
+.chart-bar{border-radius:6px 6px 2px 2px!important}
+.overview-secondary-details{display:grid;gap:10px;margin-top:14px}
+.overview-freshness-bar .panel-header{align-items:center}
+.overview-freshness-bar .data-checked{margin:0}
+
+/* Investment Cockpit Zone Position Bar */
+.zone-bar-wrap{margin-top:6px;max-width:190px}
+.zone-bar-track{position:relative;height:6px;border-radius:999px;background:var(--surface-3);overflow:visible}
+.zone-bar-entry{position:absolute;top:0;bottom:0;border-radius:999px;background:rgba(16,185,129,.42);border:1px solid rgba(16,185,129,.7)}
+.zone-bar-target{position:absolute;top:0;bottom:0;border-radius:999px;background:rgba(245,158,11,.38);border:1px solid rgba(245,158,11,.65)}
+.zone-bar-cur{position:absolute;top:50%;width:10px;height:10px;transform:translate(-50%,-50%);border-radius:50%;background:var(--text);border:2px solid var(--surface);box-shadow:0 0 0 1px var(--blue)}
+
+/* FIRE Insights & Stellhebel Cockpit */
+.fire-insights-wrap{display:grid;gap:14px;margin:16px 0}
+.fire-drift-banner{
+  padding:12px 16px;border-radius:12px;font-size:13px;line-height:1.45;
+  background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.38);color:var(--text);
+}
+.fire-insights-card{
+  padding:16px 18px;border-radius:14px;border:1px solid var(--line);
+  background:var(--surface-2);display:flex;flex-direction:column;gap:12px;min-width:0;
+}
+.fire-insights-card h3{margin:0;font-size:15px}
+.fire-curve-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted)}
+.fire-curve-legend span{display:inline-flex;align-items:center;gap:6px}
+.fire-curve-legend i{display:inline-block;width:14px;height:3px;border-radius:2px}
+.fire-curve-legend .legend-proj{background:var(--blue)}
+.fire-curve-legend .legend-req{background:var(--amber);border-top:2px dashed var(--amber);height:0}
+.fire-line-proj{fill:none;stroke:var(--blue);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.fire-line-req{fill:none;stroke:var(--amber);stroke-width:2.2;stroke-dasharray:6 4;stroke-linecap:round}
+.fire-cross-dot{fill:var(--green);stroke:var(--surface);stroke-width:2.5}
+.fire-cross-label{fill:var(--green);font-size:11px;font-weight:700}
+
+.fire-lever-rank-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:10px}
+.fire-lever-rank-card{
+  padding:12px 14px;border-radius:12px;border:1px solid var(--line-soft);
+  background:var(--surface);display:flex;flex-direction:column;gap:6px;min-width:0;
+}
+.fire-lever-rank-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.fire-lever-cat{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.fire-lever-cat.cat-expense{color:var(--green)}
+.fire-lever-cat.cat-return{color:var(--blue)}
+.fire-lever-cat.cat-income{color:var(--amber)}
+.fire-lever-cat.cat-capital{color:#c084fc}
+.fire-lever-rank-card strong{font-size:14px;line-height:1.3}
+.fire-lever-rank-card p{margin:0;font-size:12px;color:var(--muted);line-height:1.4;flex:1}
+.fire-lever-bar-row{display:flex;align-items:center;gap:10px;margin-top:4px}
+.fire-lever-track{flex:1;height:6px;border-radius:999px;background:var(--surface-3);overflow:hidden}
+.fire-lever-track i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--blue),var(--green))}
+.fire-lever-bar-row b{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+.fire-ladder-table-wrap{overflow-x:auto;max-width:100%}
+.fire-ladder-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.fire-ladder-table th,.fire-ladder-table td{padding:8px 10px;border-bottom:1px solid var(--line-soft);text-align:left;white-space:nowrap}
+.fire-ladder-table thead th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.fire-ladder-table tr.is-target-age{background:rgba(59,130,246,.1)}
+.fire-ladder-table tr:last-child > *{border-bottom:0}
+
+@media (max-width:980px){
+  .hero-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hero-kpi+.hero-kpi{border-left:0;padding-left:0}
+  .overview-primary-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:720px){
+  .hero-kpi-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+  .hero-kpi+.hero-kpi{border-top:1px solid var(--line-soft);padding-top:10px}
+  .overview-primary-grid,.overview-secondary-details{gap:12px}
+  .fire-insights-card{padding:14px}
+}

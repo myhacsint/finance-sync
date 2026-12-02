@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.61.0 - 2026-12-02
+
+- Upgraded `#/overview` to a modern 4-column Hero KPI strip, standalone gradient-filled Wealth History chart with Y-axis `T€` labels, delta percentage pill and segmented timeframe pills, plus a multi-color segmented Allocation bar and refined Cashflow bars.
+- Added deterministic FIRE Insights (`fire.insights` in `src/dashboard-fire.ts`) and a full visual FIRE Insights Cockpit in `#/decision-lab`: interactive Capital-vs.-Threshold intersection SVG chart, Expense-Drift Reality Check (normalized vs. live-projected spending), ranked Stellhebel sensitivity matrix (showing exact years gained & capital impact), and an Age Ladder (`55..62`).
+- Added visual price-zone position bars to Investment Cockpit rows showing live price relative to entry and target zones.
+
 ## 0.60.1 - 2026-12-02
 
 - Extract Amazon order IDs (`NNN-NNNNNNN-NNNNNNN`) from raw Actual Budget notes before numeric masking (`src/dashboard-spending.ts`), enabling exact `order-id` matching even across split shipments and partial bank debits.

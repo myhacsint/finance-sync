@@ -76,8 +76,47 @@ export interface DashboardFireTracking {
   selectedOneTimeKeys: string[];
   nextChecks: FireNextCheck[];
   gapClose: FireGapClose;
+  insights: DashboardFireInsights;
   basis: string[];
   warnings: string[];
+}
+
+export interface FireAgeLadderEntry {
+  age: number;
+  projectedCapitalMinor: number | null;
+  requiredCapitalMinor: number | null;
+  differenceMinor: number | null;
+  monthlyExpenseCutNeededMinor: number | null;
+  reachable: boolean;
+}
+
+export interface FireLeverInsight {
+  id: string;
+  title: string;
+  detail: string;
+  category: "expense" | "income" | "return" | "capital";
+  monthlyDeltaMinor: number | null;
+  exitAge: number | null;
+  yearsGained: number | null;
+  capitalImpactAtTargetMinor: number | null;
+}
+
+export interface DashboardFireInsights {
+  expenseDrift: {
+    normalizedAnnualMinor: number | null;
+    liveProjectedAnnualMinor: number | null;
+    deltaAnnualMinor: number | null;
+    deltaMonthlyMinor: number | null;
+    exitAgeIfLivePersists: number | null;
+    yearsLostIfLivePersists: number | null;
+  };
+  ageLadder: FireAgeLadderEntry[];
+  levers: FireLeverInsight[];
+  trajectory: Array<{
+    age: number;
+    projectedCapitalMinor: number;
+    requiredCapitalMinor: number;
+  }>;
 }
 
 export interface FireNextCheck {
@@ -687,6 +726,20 @@ export function buildDashboardFireTracking(
   if (optimizations.state !== "current") warnings.push(
     "Die Maßnahmenliste ist nicht vollständig aktuell; nur bestätigte Werte werden angesetzt."
   );
+
+  const insights = buildFireInsights({
+    currentAge: a.modelYear - a.erikBirthYear,
+    targetAge: safeTargetAge,
+    trackedAnnualExpensesMinor,
+    normalizedAnnualExpensesMinor: annual.normalizedAnnualExpensesMinor,
+    liveProjectedAnnualExpensesMinor: annual.liveProjectedAnnualExpensesMinor,
+    bridgeCapitalMinor: bridgeCapital,
+    centralCurrentExitAge: centralCurrent,
+    targetCapitalGoal,
+    variableCategories,
+    assumptions: a
+  });
+
   return {
     modelVersion: "FIRE-Phasenmodell v3.1",
     estimate: true,
@@ -731,6 +784,7 @@ export function buildDashboardFireTracking(
       currentExitAge: centralCurrent,
       annualGapToTargetMinor: gap
     }),
+    insights,
     basis: [
       "FIRE-Phasenmodell v3.1; Basisjahr 2026, Modellende 2071",
       "3 % Realrendite als Mitte; 2 % und 4 % als Sensitivität [SCHÄTZUNG]",
@@ -745,5 +799,211 @@ export function buildDashboardFireTracking(
       "Nur bestätigte laufende Maßnahmen zählen als Szenario-Hebel; Kategorieprozente und vergangene Einmalposten nicht [SCHÄTZUNG]"
     ],
     warnings
+  };
+}
+
+function buildFireInsights(input: {
+  currentAge: number;
+  targetAge: number;
+  trackedAnnualExpensesMinor: number | null;
+  normalizedAnnualExpensesMinor: number | null;
+  liveProjectedAnnualExpensesMinor: number | null;
+  bridgeCapitalMinor: number | null;
+  centralCurrentExitAge: number | null;
+  targetCapitalGoal: FireCapitalGoal;
+  variableCategories: FireVariableCategoryImpact[];
+  assumptions: FireAssumptions;
+}): DashboardFireInsights {
+  const {
+    currentAge,
+    targetAge,
+    trackedAnnualExpensesMinor,
+    normalizedAnnualExpensesMinor,
+    liveProjectedAnnualExpensesMinor,
+    bridgeCapitalMinor,
+    centralCurrentExitAge,
+    targetCapitalGoal,
+    variableCategories,
+    assumptions: a
+  } = input;
+
+  // 1. Expense drift: normalized vs live-projected current year
+  const deltaAnnualMinor = normalizedAnnualExpensesMinor !== null && liveProjectedAnnualExpensesMinor !== null
+    ? liveProjectedAnnualExpensesMinor - normalizedAnnualExpensesMinor
+    : null;
+  const exitAgeIfLivePersists = liveProjectedAnnualExpensesMinor !== null && bridgeCapitalMinor !== null
+    ? earliestExitAge(liveProjectedAnnualExpensesMinor, bridgeCapitalMinor, 300, a)
+    : null;
+  const yearsLostIfLivePersists = centralCurrentExitAge !== null && exitAgeIfLivePersists !== null
+    ? exitAgeIfLivePersists - centralCurrentExitAge
+    : null;
+
+  // 2. Age ladder: concrete requirements across key exit ages
+  const ladderAges = [...new Set([55, 57, 58, 59, 60, 62, targetAge])]
+    .filter((age) => age > currentAge && age <= 65)
+    .sort((x, y) => x - y);
+  const ageLadder: FireAgeLadderEntry[] = ladderAges.map((age) => {
+    const goal = capitalGoal(trackedAnnualExpensesMinor, age, bridgeCapitalMinor, 300, a);
+    const maxExp = maximumExpensesAtTarget(age, bridgeCapitalMinor, 300, a);
+    const cutAnnual = trackedAnnualExpensesMinor !== null && maxExp !== null
+      ? Math.max(0, trackedAnnualExpensesMinor - maxExp)
+      : null;
+    return {
+      age,
+      projectedCapitalMinor: goal.projectedCapitalMinor,
+      requiredCapitalMinor: goal.requiredCapitalMinor,
+      differenceMinor: goal.differenceMinor,
+      monthlyExpenseCutNeededMinor: cutAnnual === null ? null : Math.round(cutAnnual / 12),
+      reachable: goal.differenceMinor !== null ? goal.differenceMinor >= 0 : false
+    };
+  });
+
+  // 3. Trajectory curve for SVG intersection chart (projected vs required capital per exit age)
+  const trajectory: DashboardFireInsights["trajectory"] = [];
+  if (trackedAnnualExpensesMinor !== null && bridgeCapitalMinor !== null) {
+    const startAge = Math.max(currentAge + 2, 52);
+    for (let age = startAge; age <= 64; age += 1) {
+      const g = capitalGoal(trackedAnnualExpensesMinor, age, bridgeCapitalMinor, 300, a);
+      if (g.projectedCapitalMinor !== null && g.requiredCapitalMinor !== null) {
+        trajectory.push({
+          age,
+          projectedCapitalMinor: g.projectedCapitalMinor,
+          requiredCapitalMinor: g.requiredCapitalMinor
+        });
+      }
+    }
+  }
+
+  // 4. Concrete ranked levers computed directly in the phase model
+  const levers: FireLeverInsight[] = [];
+  if (trackedAnnualExpensesMinor !== null && bridgeCapitalMinor !== null) {
+    const baseDiff = targetCapitalGoal.differenceMinor ?? 0;
+
+    const addLever = (
+      id: string,
+      title: string,
+      detail: string,
+      category: FireLeverInsight["category"],
+      monthlyDeltaMinor: number | null,
+      simExpenses: number,
+      simBridge: number,
+      simReturnBps: number,
+      simAssumptions: FireAssumptions = a
+    ) => {
+      const exitAge = earliestExitAge(simExpenses, simBridge, simReturnBps, simAssumptions);
+      const goal = capitalGoal(simExpenses, targetAge, simBridge, simReturnBps, simAssumptions);
+      const capitalImpact = goal.differenceMinor !== null ? goal.differenceMinor - baseDiff : null;
+      const yearsGained = centralCurrentExitAge !== null && exitAge !== null
+        ? centralCurrentExitAge - exitAge
+        : null;
+      levers.push({
+        id,
+        title,
+        detail,
+        category,
+        monthlyDeltaMinor,
+        exitAge,
+        yearsGained,
+        capitalImpactAtTargetMinor: capitalImpact
+      });
+    };
+
+    // Lever A: -500 €/Mt. permanent expense cut (double leverage: lower required capital + higher savings!)
+    addLever(
+      "expense-500",
+      "Ausgaben dauerhaft −500 €/Mt.",
+      "Doppelter FIRE-Hebel: erhöht die Sparrate um 6.000 €/J und senkt gleichzeitig das benötigte FIRE-Kapital.",
+      "expense",
+      -50_000,
+      Math.max(0, trackedAnnualExpensesMinor - 600_000),
+      bridgeCapitalMinor,
+      300
+    );
+
+    // Lever B: -1.000 €/Mt. permanent expense cut
+    addLever(
+      "expense-1000",
+      "Ausgaben dauerhaft −1.000 €/Mt.",
+      "Stärkster Lebensstil-Hebel: −12.000 €/J Ausgaben wirken doppelt auf Kapitalaufbau und Zielbedarf.",
+      "expense",
+      -100_000,
+      Math.max(0, trackedAnnualExpensesMinor - 1_200_000),
+      bridgeCapitalMinor,
+      300
+    );
+
+    // Lever C: Top 3 variable categories -20 %
+    const topVars = [...variableCategories]
+      .filter((c) => c.planningAnnualMinor > 0)
+      .sort((x, y) => y.planningAnnualMinor - x.planningAnnualMinor)
+      .slice(0, 3);
+    if (topVars.length > 0) {
+      const annualSave = Math.round(topVars.reduce((sum, c) => sum + c.planningAnnualMinor, 0) * 0.2);
+      const monthlySave = Math.round(annualSave / 12);
+      const names = topVars.map((c) => c.label).join(", ");
+      addLever(
+        "top-vars-20",
+        `Top-3 variable Kategorien −20 %`,
+        `${names} → ca. ${Math.round(monthlySave / 100)} €/Mt. weniger Ausgaben.`,
+        "expense",
+        -monthlySave,
+        Math.max(0, trackedAnnualExpensesMinor - annualSave),
+        bridgeCapitalMinor,
+        300
+      );
+    }
+
+    // Lever D: +1.0 % real return (3 % -> 4 %)
+    addLever(
+      "return-plus-100bps",
+      "Realrendite +1,0 % p.a. (3 % → 4 %)",
+      "Höhere Aktien-/ETF-Quote statt Cash-Überschuss und günstige Produktkosten im freien Kapital.",
+      "return",
+      null,
+      trackedAnnualExpensesMinor,
+      bridgeCapitalMinor,
+      400
+    );
+
+    // Lever E: +500 €/Mt. net income / savings rate (without expense cut)
+    addLever(
+      "income-plus-500",
+      "Netto-Einkommen / Sparrate +500 €/Mt.",
+      "Zusätzliche 6.000 €/J Sparleistung bei gleichem Lebensstandard (direkter Vergleich zum Ausgaben-Hebel).",
+      "income",
+      50_000,
+      trackedAnnualExpensesMinor,
+      bridgeCapitalMinor,
+      300,
+      { ...a, householdEconomicMeansMinor: a.householdEconomicMeansMinor + 600_000 }
+    );
+
+    // Lever F: +25.000 € one-time capital invested today
+    addLever(
+      "capital-plus-25k",
+      "Einmal-Kapital +25.000 € investieren",
+      "Z. B. Überliquidität oberhalb des Notgroschens oder Sonderzahlung sofort renditewirksam anlegen.",
+      "capital",
+      null,
+      trackedAnnualExpensesMinor,
+      bridgeCapitalMinor + 2_500_000,
+      300
+    );
+
+    levers.sort((x, y) => (y.capitalImpactAtTargetMinor ?? 0) - (x.capitalImpactAtTargetMinor ?? 0));
+  }
+
+  return {
+    expenseDrift: {
+      normalizedAnnualMinor: normalizedAnnualExpensesMinor,
+      liveProjectedAnnualMinor: liveProjectedAnnualExpensesMinor,
+      deltaAnnualMinor,
+      deltaMonthlyMinor: deltaAnnualMinor === null ? null : Math.round(deltaAnnualMinor / 12),
+      exitAgeIfLivePersists,
+      yearsLostIfLivePersists
+    },
+    ageLadder,
+    levers,
+    trajectory
   };
 }

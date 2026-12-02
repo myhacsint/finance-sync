@@ -310,3 +310,23 @@ test("Buchungen werden je Händler gebündelt und innerhalb neueste zuerst sorti
     "2026-04-01"
   ]);
 });
+
+test("FIRE-Insights berechnen Ausgaben-Drift, Zielalter-Leiter, Kapitalkurve und geordnete Stellhebel", () => {
+  const result = buildDashboardFireTracking(assets, {
+    liveProjectedAnnualExpensesMinor: 11_500_000,
+    normalizedAnnualExpensesMinor: 9_300_000
+  }, emptyOptimizations, analyses, 60, [], [], []);
+  const { insights } = result;
+  assert.ok(insights);
+  assert.equal(insights.expenseDrift.deltaAnnualMinor, 2_200_000);
+  assert.ok(insights.ageLadder.some((entry) => entry.age === 55));
+  assert.ok(insights.ageLadder.some((entry) => entry.age === 60));
+  assert.ok(insights.trajectory.length >= 10);
+  const exp500 = insights.levers.find((l) => l.id === "expense-500");
+  const inc500 = insights.levers.find((l) => l.id === "income-plus-500");
+  assert.ok(exp500 && inc500);
+  assert.ok(
+    (exp500.capitalImpactAtTargetMinor ?? 0) > (inc500.capitalImpactAtTargetMinor ?? 0),
+    "500 EUR/Mt. dauerhafte Ausgabenreduktion muss stärker wirken als 500 EUR/Mt. Mehreinkommen"
+  );
+});
